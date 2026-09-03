@@ -18,7 +18,12 @@ Clone this repository to `E:\Codex\skills-governance` on each computer. The sync
 
 The junction keeps the repository file as the only editable source. Edit the file in the clone, commit, and push. On another computer, pull and run the sync script again.
 
+To update an existing clone in one step:
+
+```powershell
+.\scripts\update-personal-skills.ps1 -UseJunction
+```
+
 ## Current skills
 
 - `unity-code-flow-core`: generic Unity/C# investigation and evidence workflow.
-
