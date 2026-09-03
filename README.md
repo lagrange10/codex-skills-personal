@@ -16,7 +16,7 @@ E:\Codex\skills-governance
 │  └─ validate-skill-links.ps1       检查唯一信源、链接目标和遗留入口
 └─ skills/
    └─ personal/
-      ├─ nacos/                      nacos-skill-updater（保留物理目录以稳定 Junction）
+      ├─ nacos/                      nacos-skill-in-one（保留物理目录以稳定 Junction）
       ├─ sync-acceptance-probe/      最小同步与发现验收 Skill
       ├─ unity-code-flow-core/       Unity/C# 通用代码流核心
       └─ personal-computer-control-guide/
@@ -25,16 +25,16 @@ E:\Codex\skills-governance
 
 公司专属 Skill 不放入这个个人仓库。公司适配层可以引用本机同步后的个人核心，但不能复制核心内容。
 
-## nacos-skill-updater Skill
+## nacos-skill-in-one Skill
 
-`nacos-skill-updater` 是同步治理入口。物理目录暂保留为 `nacos`，以保持现有 Junction 稳定；当前实现不需要运行 Nacos 或购买 MSE，GitHub 私有仓库承担远端媒介和版本历史。
+`nacos-skill-in-one` 是同步治理入口。物理目录暂保留为 `nacos`，以保持现有 Junction 稳定；当前实现不需要运行 Nacos 或购买 MSE，GitHub 私有仓库承担远端媒介和版本历史。
 
 它定义两个方向：
 
 - **上传方**：只在 `skills/personal/<skill-name>/` 编辑，检查敏感内容，校验 Skill，提交并推送 `main`，交付提交号和验证结果。
 - **接入方**：在本机仓库执行 `git pull --ff-only`，运行更新脚本，检查 Junction 目标和接入提交号；不得直接编辑发现目录。
 
-可显式使用 `$nacos-skill-updater upload` 或 `$nacos-skill-updater sync`；未带参数时，根据“发布/推送”或“拉取/接入”的语境选择方向，意图不明确时先询问。
+可显式使用 `$nacos-skill-in-one upload` 或 `$nacos-skill-in-one sync`；未带参数时，根据“发布/推送”或“拉取/接入”的语境选择方向，意图不明确时先询问。
 
 ## 日常操作
 

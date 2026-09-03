@@ -2,7 +2,8 @@
 param(
     [string]$RepoRoot = (Split-Path -Parent $PSScriptRoot),
     [string]$CodexSkillsRoot = (Join-Path $env:USERPROFILE '.codex\skills'),
-    [switch]$Copy
+    [switch]$Copy,
+    [switch]$ReplaceMismatchedJunction
 )
 
 $sourceRoot = Join-Path $RepoRoot 'skills\personal'
@@ -22,6 +23,15 @@ Get-ChildItem -LiteralPath $sourceRoot -Directory | ForEach-Object {
         if (Test-Path -LiteralPath $destinationPath) {
             $existing = Get-Item -LiteralPath $destinationPath -Force
             if ($existing.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+                $existingTarget = [IO.Path]::GetFullPath(($existing.Target | Select-Object -First 1))
+                $sourceFullPath = [IO.Path]::GetFullPath($sourcePath)
+                if ($existingTarget.TrimEnd('\') -ieq $sourceFullPath.TrimEnd('\')) {
+                    Write-Output "Already linked $destinationPath -> $sourcePath"
+                    return
+                }
+                if (-not $ReplaceMismatchedJunction) {
+                    throw "Junction target mismatch at $destinationPath. Confirm the migration, then rerun with -ReplaceMismatchedJunction."
+                }
                 Remove-Item -LiteralPath $destinationPath -Force
             }
             else {
