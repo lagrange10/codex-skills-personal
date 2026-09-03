@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "sourceRoot": "skills/personal",
+  "destinationRoot": "%USERPROFILE%/.codex/skills/personal",
+  "linkType": "junction",
+  "localOnlySkills": [
+    "bbk-route",
+    "bbk-runtime-debug"
+  ],
+  "legacyPaths": [
+    "%USERPROFILE%/.codex/skills/work/personal-computer-control-guide"
+  ]
+}

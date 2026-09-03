@@ -2,7 +2,7 @@
 param(
     [string]$RepoRoot = (Split-Path -Parent $PSScriptRoot),
     [string]$CodexSkillsRoot = (Join-Path $env:USERPROFILE '.codex\skills'),
-    [switch]$UseJunction
+    [switch]$Copy
 )
 
 $sourceRoot = Join-Path $RepoRoot 'skills\personal'
@@ -18,7 +18,7 @@ Get-ChildItem -LiteralPath $sourceRoot -Directory | ForEach-Object {
     $sourcePath = $_.FullName
     $destinationPath = Join-Path $destinationRoot $_.Name
 
-    if ($UseJunction) {
+    if (-not $Copy) {
         if (Test-Path -LiteralPath $destinationPath) {
             $existing = Get-Item -LiteralPath $destinationPath -Force
             if ($existing.Attributes -band [IO.FileAttributes]::ReparsePoint) {
@@ -40,4 +40,3 @@ Get-ChildItem -LiteralPath $sourceRoot -Directory | ForEach-Object {
         Write-Output "Copied $sourcePath -> $destinationPath"
     }
 }
-

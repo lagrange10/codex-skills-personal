@@ -13,8 +13,15 @@ description: Use when synchronizing personal Codex skills through a private GitH
 - Local clone: `E:\Codex\skills-governance`
 - Canonical content: `E:\Codex\skills-governance\skills\personal\`
 - Local Codex discovery: `%USERPROFILE%\.codex\skills\personal\`
+- Link contract: `E:\Codex\skills-governance\skill-links.json`
 
 仓库中的个人 Skill 是唯一信源。不要在本机发现目录维护第二份可编辑副本；优先使用 Junction 指向仓库文件。
+
+## Link contract
+
+仓库根目录的 `skill-links.json` 是事实来源清单：仓库 `skills/personal/` 下的每个 Skill 默认必须映射为本机发现目录下的 Junction。未进入仓库的本地 Skill 必须显式列入 `localOnlySkills`，否则视为未治理状态。
+
+同步脚本默认建立 Junction；只有明确需要临时副本时才传入 `-Copy`。
 
 ## 上传方：发布 Skill
 
@@ -31,13 +38,18 @@ description: Use when synchronizing personal Codex skills through a private GitH
 接入方负责把已发布版本接入本机：
 
 1. 在本机仓库执行 `git pull --ff-only`；出现本地冲突时停止，不覆盖本地改动。
-2. 运行同步脚本，建立或刷新本地 Junction：
+2. 运行同步脚本，默认建立或刷新本地 Junction：
 
 ```powershell
-E:\Codex\skills-governance\scripts\update-personal-skills.ps1 -UseJunction
+E:\Codex\skills-governance\scripts\update-personal-skills.ps1
 ```
 
-3. 检查 `%USERPROFILE%\.codex\skills\personal\<skill-name>` 的 Junction 目标指向 E 盘仓库。
+3. 运行严格校验，确认所有受管 Skill 均指向仓库：
+
+```powershell
+E:\Codex\skills-governance\scripts\validate-skill-links.ps1 -Strict
+```
+
 4. 读取目标 `SKILL.md` 的实际内容，并记录接入的提交号。
 
 上传方改变 GitHub 内容，接入方只拉取和验证；接入方不得直接编辑发现目录。

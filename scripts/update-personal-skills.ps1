@@ -2,7 +2,7 @@
 param(
     [string]$RepoRoot = (Split-Path -Parent $PSScriptRoot),
     [string]$CodexSkillsRoot = (Join-Path $env:USERPROFILE '.codex\skills'),
-    [switch]$UseJunction
+    [switch]$Copy
 )
 
 $gitCommand = Get-Command git -ErrorAction SilentlyContinue
@@ -28,5 +28,7 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 $syncScript = Join-Path $PSScriptRoot 'sync-personal-skills.ps1'
-& $syncScript -RepoRoot $RepoRoot -CodexSkillsRoot $CodexSkillsRoot -UseJunction:$UseJunction
+& $syncScript -RepoRoot $RepoRoot -CodexSkillsRoot $CodexSkillsRoot -Copy:$Copy
 
+$validateScript = Join-Path $PSScriptRoot 'validate-skill-links.ps1'
+& $validateScript -RepoRoot $RepoRoot -CodexSkillsRoot $CodexSkillsRoot
