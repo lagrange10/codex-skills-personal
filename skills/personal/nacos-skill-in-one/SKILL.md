@@ -49,10 +49,9 @@ Use an explicit mode when the user provides one:
 
 用户要求更名时，`nacos-skill-in-one rename <old> <new>` 必须作为一次迁移完成：
 
-1. 将仓库 `skills/personal/<old>/` 移动为 `skills/personal/<new>/`，并同步 frontmatter 的 `name`。
-2. 将本机旧 Junction 移到 `%USERPROFILE%\\.codex\\skill-link-backups\\<old>`，保留可恢复副本，不在发现目录留下旧入口。
-3. 在 `%USERPROFILE%\\.codex\\skills\\personal\\` 创建指向新仓库目录的 Junction。
-4. 运行接入方流程并校验新路径、目标和提交号。
+1. 执行 `E:\\Codex\\skills-governance\\scripts\\rename-personal-skill.ps1 <old> <new>`。
+2. 脚本将仓库目录和 frontmatter 一起改名，将旧 Junction 移到 `%USERPROFILE%\\.codex\\skill-link-backups\\<old>`，再创建指向新目录的 Junction。
+3. 运行接入方流程并校验新路径、目标和提交号。
 
 此流程不复制 Skill 内容；迁移后仓库新目录仍是唯一信源。
 
