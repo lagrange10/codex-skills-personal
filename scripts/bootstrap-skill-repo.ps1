@@ -5,7 +5,9 @@ param(
     [string]$LocalRoot,
     [string]$Branch = 'main',
     [string]$GitHubName,
-    [switch]$CreateGitHubRepository
+    [switch]$CreateGitHubRepository,
+    [switch]$Offline,
+    [int]$ProbeTimeoutSeconds = 8
 )
 
 $ErrorActionPreference = 'Stop'
@@ -23,8 +25,21 @@ if (-not $git) {
 
 $LocalRoot = [IO.Path]::GetFullPath($LocalRoot)
 $configPath = Join-Path $LocalRoot 'nacos.config.json'
+$remoteStatus = if ($Offline) { 'pending' } elseif ($RepositoryUrl) { 'unknown' } else { 'local-only' }
 
-if ($RepositoryUrl) {
+if ($RepositoryUrl -and -not $Offline) {
+    $probeScript = Join-Path $PSScriptRoot 'probe-github-repository.ps1'
+    $probe = (& $probeScript -RepositoryUrl $RepositoryUrl -TimeoutSeconds $ProbeTimeoutSeconds | ConvertFrom-Json)
+    if (-not $probe.reachable) {
+        Write-Warning "GitHub repository is not reachable ($($probe.status))."
+        Write-Output 'No clone or overwrite was attempted.'
+        Write-Output 'Options: verify VPN/proxy and rerun; use a reachable mirror URL; or rerun with -Offline to prepare a local-only repository.'
+        exit 2
+    }
+    $remoteStatus = 'verified'
+}
+
+if ($RepositoryUrl -and -not $Offline) {
     if (Test-Path -LiteralPath (Join-Path $LocalRoot '.git')) {
         & $git -C $LocalRoot pull --ff-only
     }
@@ -55,7 +70,7 @@ New-Item -ItemType Directory -Force -Path $sourceRoot | Out-Null
 
 if (-not (Test-Path -LiteralPath $configPath)) {
     $config = [ordered]@{
-        repository = [ordered]@{ url = $RepositoryUrl; branch = $Branch }
+        repository = [ordered]@{ url = $RepositoryUrl; branch = $Branch; status = $remoteStatus }
         paths = [ordered]@{
             sourceRoot = 'skills/personal'
             codexSkillsRoot = '%USERPROFILE%/.codex/skills'
