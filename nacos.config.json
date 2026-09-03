@@ -2,6 +2,7 @@
   "repository": {
     "url": "https://github.com/lagrange10/codex-skills-personal.git",
     "branch": "main",
+    "visibility": "private",
     "status": "verified"
   },
   "paths": {

@@ -5,6 +5,8 @@ param(
     [string]$LocalRoot,
     [string]$Branch = 'main',
     [string]$GitHubName,
+    [ValidateSet('private', 'public')]
+    [string]$Visibility = 'private',
     [switch]$CreateGitHubRepository,
     [switch]$Offline,
     [int]$ProbeTimeoutSeconds = 8
@@ -59,9 +61,9 @@ else {
         }
         $gh = (Get-Command gh -ErrorAction SilentlyContinue).Source
         if (-not $gh) {
-            throw 'GitHub CLI (gh) was not found. Create the private repository first, then rerun with -RepositoryUrl.'
+            throw 'GitHub CLI (gh) was not found. Create the repository first, then rerun with -RepositoryUrl.'
         }
-        & $gh repo create $GitHubName --private --source $LocalRoot --remote origin --push
+        & $gh repo create $GitHubName "--$Visibility" --source $LocalRoot --remote origin --push
     }
 }
 
@@ -70,7 +72,7 @@ New-Item -ItemType Directory -Force -Path $sourceRoot | Out-Null
 
 if (-not (Test-Path -LiteralPath $configPath)) {
     $config = [ordered]@{
-        repository = [ordered]@{ url = $RepositoryUrl; branch = $Branch; status = $remoteStatus }
+        repository = [ordered]@{ url = $RepositoryUrl; branch = $Branch; visibility = $Visibility; status = $remoteStatus }
         paths = [ordered]@{
             sourceRoot = 'skills/personal'
             codexSkillsRoot = '%USERPROFILE%/.codex/skills'

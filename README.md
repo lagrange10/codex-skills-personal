@@ -1,6 +1,6 @@
 # 个人 Codex Skill 仓库
 
-这是个人 Skill 的 GitHub 私有仓库。仓库内容是唯一事实来源；本机 Codex 发现目录只保留指向仓库的 Junction，不维护第二份可编辑副本。
+这是个人 Skill 的 Git 仓库。仓库内容是唯一事实来源；本机 Codex 发现目录只保留指向仓库的 Junction，不维护第二份可编辑副本。远端可以是 GitHub 公开或私有仓库。
 
 仓库地址和本机路径都由 `nacos.config.json` 配置。
 
@@ -32,13 +32,13 @@
 
 ## nacos-skill-in-one Skill
 
-`nacos-skill-in-one` 是同步治理入口；当前实现不需要运行 Nacos 或购买 MSE，GitHub 私有仓库承担远端媒介和版本历史。
+`nacos-skill-in-one` 是同步治理入口；当前实现不需要运行 Nacos 或购买 MSE，GitHub/Git 远端承担媒介和版本历史。
 
 它覆盖首次初始化、上传、接入和目录迁移四种动作：
 
 - **上传方**：只在 `skills/personal/<skill-name>/` 编辑，检查敏感内容，校验 Skill，提交并推送 `main`，交付提交号和验证结果。
 - **接入方**：在本机仓库执行 `git pull --ff-only`，运行更新脚本，检查 Junction 目标和接入提交号；不得直接编辑发现目录。
-- **首次初始化**：Agent 先读取或生成 `nacos.config.json`，探测 GitHub 可达性，再用 `bootstrap-skill-repo.ps1` 克隆已有私有仓库，或调用已登录的 `gh` 创建新私有仓库。
+- **首次初始化**：Agent 先读取或生成 `nacos.config.json`，探测远端可达性，再用 `bootstrap-skill-repo.ps1` 克隆已有公开/私有仓库，或调用已登录的 `gh` 创建指定可见性的仓库。
 - **网络不可达**：不覆盖本地目录；Agent 引导修复网络、改用镜像，或使用 `-Offline` 建立 `repository.status=pending` 的本地仓库，网络恢复后再绑定远端。
 - **目录迁移**：用 `rename-personal-skill.ps1` 同步改名仓库目录、frontmatter 和本机 Junction，旧入口保留在备份目录。
 

@@ -1,11 +1,11 @@
 ---
 name: nacos-skill-in-one
-description: "Use to bootstrap, configure, rename, upload, and sync a personal Codex Skill repository. The agent guides first-time setup, probes GitHub reachability, and offers an offline path when the remote is unavailable."
+description: "Use to bootstrap, configure, rename, upload, and sync a personal Codex Skill repository on GitHub or another Git remote. The agent guides first-time setup, probes reachability, and offers an offline path when the remote is unavailable."
 ---
 
 # GitHub Skill Sync Workflow
 
-这里的 `nacos-skill-in-one` 是同步治理入口；实际媒介是 GitHub 私有仓库，不要求运行 Nacos 或购买 MSE。
+这里的 `nacos-skill-in-one` 是同步治理入口；实际媒介是 GitHub/Git 仓库，不要求运行 Nacos 或购买 MSE。
 
 ## Authority
 
@@ -50,13 +50,13 @@ Use an explicit mode when the user provides one:
 Agent 首次使用时先读取现有 `nacos.config.json`；缺失时只向用户询问仓库 URL（或 owner/name）和本机仓库目录，其余路径使用默认值并展示后再写入。
 
 1. 先用 Git Credential Manager 或 `gh auth login` 完成 GitHub 登录，不把凭证写入配置。
-2. 已有私有仓库时执行：`scripts/bootstrap-skill-repo.ps1 -RepositoryUrl <url> -LocalRoot <local-root>`。
-3. 需要新建私有仓库时执行：`scripts/bootstrap-skill-repo.ps1 -LocalRoot <local-root> -GitHubName <owner/name> -CreateGitHubRepository`；脚本使用已登录的 `gh` 创建并推送。
+2. 已有仓库时执行：`scripts/bootstrap-skill-repo.ps1 -RepositoryUrl <url> -LocalRoot <local-root>`；公开仓库无需额外凭证。
+3. 需要新建 GitHub 仓库时执行：`scripts/bootstrap-skill-repo.ps1 -LocalRoot <local-root> -GitHubName <owner/name> -Visibility public|private -CreateGitHubRepository`；默认 `private`，公开发布必须显式指定 `-Visibility public`。
 4. 脚本生成的 `nacos.config.json` 是该电脑的路径配置；跨电脑只需为每台电脑设置自己的 `LocalRoot`，仓库内的相对源目录保持不变。
 
 GitHub 地址先用 `scripts/probe-github-repository.ps1` 探测。不可达时不要反复等待或覆盖本地目录，向用户给出三项选择：修复 VPN/代理后重试、改用可达镜像 URL、或使用 `-Offline` 先建立本地仓库并将 `repository.status` 标记为 `pending`，网络恢复后再绑定远端。
 
-配置至少包含：`repository.url`、`repository.branch`、`paths.sourceRoot`、`paths.codexSkillsRoot`、`paths.backupRoot` 和 `linkType`。
+配置至少包含：`repository.url`、`repository.branch`、`repository.visibility`、`repository.status`、`paths.sourceRoot`、`paths.codexSkillsRoot`、`paths.backupRoot` 和 `linkType`。
 
 ## 目录迁移
 

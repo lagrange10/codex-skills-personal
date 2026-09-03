@@ -14,7 +14,7 @@ function Get-SkillConfig {
     }
 
     return [pscustomobject]@{
-        repository = [pscustomobject]@{ url = ''; branch = 'main'; status = 'not-configured' }
+        repository = [pscustomobject]@{ url = ''; branch = 'main'; visibility = 'private'; status = 'not-configured' }
         paths = [pscustomobject]@{
             sourceRoot = 'skills/personal'
             codexSkillsRoot = '%USERPROFILE%/.codex/skills'
