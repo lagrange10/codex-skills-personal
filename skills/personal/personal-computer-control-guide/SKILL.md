@@ -7,6 +7,10 @@ description: Use when operating Windows desktop applications, browsers, or Andro
 
 为 Windows 应用、浏览器和 Android 模拟器提供可复用的个人控制流程。只保留跨项目通用的方法；具体产品、公司工程和团队权限由调用方补充。
 
+## 不能调用的情况
+
+已有 MCP 的软件，除非卡住了，不然不要调用电脑控制干预。例如 UnityMCP 应优先使用其原生 MCP 能力。
+
 ## 执行原则
 
 1. 先初始化并使用 `computer-use` 观察目标应用，再决定是否需要图形界面操作。
@@ -40,4 +44,3 @@ description: Use when operating Windows desktop applications, browsers, or Andro
 ```
 
 不要把通用常识、临时排错过程或未验证猜测写入流程卡。
-
