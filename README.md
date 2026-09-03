@@ -16,7 +16,7 @@ E:\Codex\skills-governance
 │  └─ validate-skill-links.ps1       检查唯一信源、链接目标和遗留入口
 └─ skills/
    └─ personal/
-      ├─ nacos/                      nacos-skill-in-one（保留物理目录以稳定 Junction）
+      ├─ nacos-skill-in-one/         GitHub 媒介同步治理 Skill
       ├─ sync-acceptance-probe/      最小同步与发现验收 Skill
       ├─ unity-code-flow-core/       Unity/C# 通用代码流核心
       └─ personal-computer-control-guide/
@@ -27,7 +27,7 @@ E:\Codex\skills-governance
 
 ## nacos-skill-in-one Skill
 
-`nacos-skill-in-one` 是同步治理入口。物理目录暂保留为 `nacos`，以保持现有 Junction 稳定；当前实现不需要运行 Nacos 或购买 MSE，GitHub 私有仓库承担远端媒介和版本历史。
+`nacos-skill-in-one` 是同步治理入口；当前实现不需要运行 Nacos 或购买 MSE，GitHub 私有仓库承担远端媒介和版本历史。
 
 它定义两个方向：
 

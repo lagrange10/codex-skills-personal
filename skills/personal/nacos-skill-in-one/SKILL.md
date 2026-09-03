@@ -31,17 +31,30 @@ Use an explicit mode when the user provides one:
 | --- | --- |
 | `upload` | 执行上传方流程：校验、提交并推送 GitHub。 |
 | `sync` | 执行接入方流程：拉取 GitHub、建立 Junction 并校验本地。 |
+| `rename <old> <new>` | 在仓库和本机发现目录同时迁移 Skill 目录；旧 Junction 移到可恢复备份目录。 |
 
-典型调用：`$nacos-skill-in-one upload`、`$nacos-skill-in-one sync`。
+典型调用：`$nacos-skill-in-one upload`、`$nacos-skill-in-one sync`、`$nacos-skill-in-one rename <old> <new>`。
 
 未提供参数时按语境选择：
 
 - 出现“上传、发布、提交、推送、把修改同步给其他电脑”等意图，选择 `upload`。
 - 出现“同步、拉取、更新、接入本机、从仓库恢复”等意图，选择 `sync`。
+- 出现“改名、重命名目录、迁移 Skill 入口”等意图，选择 `rename`，并自动完成仓库目录与本机 Junction 迁移。
 - 只有“修改 Skill”但没有发布或接入意图时，不执行外部变更；先询问用户要上传还是仅保留本地修改。
 - 语境同时包含上传和接入两个方向时，按“先上传、再接入”的顺序执行，并在上传完成后重新确认接入目标。
 
 显式参数优先于语境推断；参数与用户明确意图冲突时停止并说明冲突。
+
+## 目录迁移
+
+用户要求更名时，`nacos-skill-in-one rename <old> <new>` 必须作为一次迁移完成：
+
+1. 将仓库 `skills/personal/<old>/` 移动为 `skills/personal/<new>/`，并同步 frontmatter 的 `name`。
+2. 将本机旧 Junction 移到 `%USERPROFILE%\\.codex\\skill-link-backups\\<old>`，保留可恢复副本，不在发现目录留下旧入口。
+3. 在 `%USERPROFILE%\\.codex\\skills\\personal\\` 创建指向新仓库目录的 Junction。
+4. 运行接入方流程并校验新路径、目标和提交号。
+
+此流程不复制 Skill 内容；迁移后仓库新目录仍是唯一信源。
 
 ## 上传方：发布 Skill
 
@@ -88,5 +101,5 @@ E:\Codex\skills-governance\scripts\validate-skill-links.ps1 -Strict
 
 - GitHub 认证由用户或 Git Credential Manager 完成；不要索取或记录密码、Token、验证码。
 - 推送前确认目标仓库和待提交文件；发现公司内容时停止推送并拆分。
-- 同步完成后检查 Junction 目标、Git 工作区状态和目标 Skill 的实际内容。
+- 同步或迁移完成后检查 Junction 目标、Git 工作区状态和目标 Skill 的实际内容。
 - 不要为了 Skill 同步创建云服务器、MSE 实例或 Nacos 服务。
