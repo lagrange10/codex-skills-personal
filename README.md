@@ -28,3 +28,4 @@ To update an existing clone in one step:
 
 - `unity-code-flow-core`: generic Unity/C# investigation and evidence workflow.
 - `personal-computer-control-guide`: generic Windows application, browser, and emulator control workflow.
+- `nacos`: GitHub-mediated Registry-style synchronization workflow for personal Codex skills.
