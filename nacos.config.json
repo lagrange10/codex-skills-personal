@@ -1,0 +1,12 @@
+{
+  "repository": {
+    "url": "https://github.com/lagrange10/codex-skills-personal.git",
+    "branch": "main"
+  },
+  "paths": {
+    "sourceRoot": "skills/personal",
+    "codexSkillsRoot": "%USERPROFILE%/.codex/skills",
+    "backupRoot": "%USERPROFILE%/.codex/skill-link-backups"
+  },
+  "linkType": "junction"
+}

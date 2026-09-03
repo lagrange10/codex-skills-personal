@@ -2,11 +2,17 @@
 param(
     [string]$RepoRoot = (Split-Path -Parent $PSScriptRoot),
     [string]$CodexSkillsRoot = (Join-Path $env:USERPROFILE '.codex\skills'),
+    [string]$ConfigPath,
     [switch]$Copy,
     [switch]$ReplaceMismatchedJunction
 )
 
-$sourceRoot = Join-Path $RepoRoot 'skills\personal'
+. (Join-Path $PSScriptRoot 'skill-config.ps1')
+$config = Get-SkillConfig -RepoRoot $RepoRoot -ConfigPath $ConfigPath
+if (-not $PSBoundParameters.ContainsKey('CodexSkillsRoot')) {
+    $CodexSkillsRoot = Resolve-SkillPath -PathValue $config.paths.codexSkillsRoot -RepoRoot $RepoRoot
+}
+$sourceRoot = Resolve-SkillPath -PathValue $config.paths.sourceRoot -RepoRoot $RepoRoot
 $destinationRoot = Join-Path $CodexSkillsRoot 'personal'
 
 if (-not (Test-Path -LiteralPath $sourceRoot)) {

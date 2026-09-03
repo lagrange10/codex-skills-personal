@@ -9,11 +9,10 @@ description: "Use for two-mode personal Codex Skill governance through a private
 
 ## Authority
 
-- GitHub repository: `https://github.com/lagrange10/codex-skills-personal`
-- Local clone: `E:\Codex\skills-governance`
-- Canonical content: `E:\Codex\skills-governance\skills\personal\`
-- Local Codex discovery: `%USERPROFILE%\.codex\skills\personal\`
-- Link contract: `E:\Codex\skills-governance\skill-links.json`
+- Repository and path values: `<repo>/nacos.config.json`
+- Canonical content: `paths.sourceRoot` in the config
+- Local Codex discovery: `paths.codexSkillsRoot/personal` in the config
+- Link contract: `<repo>/skill-links.json`
 
 仓库中的个人 Skill 是唯一信源。不要在本机发现目录维护第二份可编辑副本；优先使用 Junction 指向仓库文件。
 
@@ -29,6 +28,7 @@ Use an explicit mode when the user provides one:
 
 | 参数 | 行为 |
 | --- | --- |
+| `bootstrap` | 在新电脑初始化或克隆 Skill 仓库，生成配置并准备本地发现目录。 |
 | `upload` | 执行上传方流程：校验、提交并推送 GitHub。 |
 | `sync` | 执行接入方流程：拉取 GitHub、建立 Junction 并校验本地。 |
 | `rename <old> <new>` | 在仓库和本机发现目录同时迁移 Skill 目录；旧 Junction 移到可恢复备份目录。 |
@@ -45,11 +45,20 @@ Use an explicit mode when the user provides one:
 
 显式参数优先于语境推断；参数与用户明确意图冲突时停止并说明冲突。
 
+## 首次使用
+
+1. 先用 Git Credential Manager 或 `gh auth login` 完成 GitHub 登录，不把凭证写入配置。
+2. 已有私有仓库时执行：`scripts/bootstrap-skill-repo.ps1 -RepositoryUrl <url> -LocalRoot <local-root>`。
+3. 需要新建私有仓库时执行：`scripts/bootstrap-skill-repo.ps1 -LocalRoot <local-root> -GitHubName <owner/name> -CreateGitHubRepository`；脚本使用已登录的 `gh` 创建并推送。
+4. 脚本生成的 `nacos.config.json` 是该电脑的路径配置；跨电脑只需为每台电脑设置自己的 `LocalRoot`，仓库内的相对源目录保持不变。
+
+配置至少包含：`repository.url`、`repository.branch`、`paths.sourceRoot`、`paths.codexSkillsRoot`、`paths.backupRoot` 和 `linkType`。
+
 ## 目录迁移
 
 用户要求更名时，`nacos-skill-in-one rename <old> <new>` 必须作为一次迁移完成：
 
-1. 执行 `E:\\Codex\\skills-governance\\scripts\\rename-personal-skill.ps1 <old> <new>`。
+1. 执行 `<repo>\\scripts\\rename-personal-skill.ps1 <old> <new>`。
 2. 脚本将仓库目录和 frontmatter 一起改名，将旧 Junction 移到 `%USERPROFILE%\\.codex\\skill-link-backups\\<old>`，再创建指向新目录的 Junction。
 3. 运行接入方流程并校验新路径、目标和提交号。
 
@@ -73,13 +82,13 @@ Use an explicit mode when the user provides one:
 2. 运行同步脚本，默认建立或刷新本地 Junction：
 
 ```powershell
-E:\Codex\skills-governance\scripts\update-personal-skills.ps1
+<repo>\scripts\update-personal-skills.ps1
 ```
 
 3. 运行严格校验，确认所有受管 Skill 均指向仓库：
 
 ```powershell
-E:\Codex\skills-governance\scripts\validate-skill-links.ps1 -Strict
+<repo>\scripts\validate-skill-links.ps1 -Strict
 ```
 
 4. 读取目标 `SKILL.md` 的实际内容，并记录接入的提交号。

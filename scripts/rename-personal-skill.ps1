@@ -7,22 +7,28 @@ param(
     [ValidatePattern('^[a-z0-9]+(?:-[a-z0-9]+)*$')]
     [string]$NewName,
     [string]$RepoRoot = (Split-Path -Parent $PSScriptRoot),
-    [string]$CodexSkillsRoot = (Join-Path $env:USERPROFILE '.codex\skills')
+    [string]$CodexSkillsRoot = (Join-Path $env:USERPROFILE '.codex\skills'),
+    [string]$ConfigPath
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'skill-config.ps1')
+$config = Get-SkillConfig -RepoRoot $RepoRoot -ConfigPath $ConfigPath
+if (-not $PSBoundParameters.ContainsKey('CodexSkillsRoot')) {
+    $CodexSkillsRoot = Resolve-SkillPath -PathValue $config.paths.codexSkillsRoot -RepoRoot $RepoRoot
+}
 
 if ($OldName -eq $NewName) {
     throw 'OldName and NewName must be different.'
 }
 
-$sourceRoot = Join-Path $RepoRoot 'skills\personal'
+$sourceRoot = Resolve-SkillPath -PathValue $config.paths.sourceRoot -RepoRoot $RepoRoot
 $oldSource = Join-Path $sourceRoot $OldName
 $newSource = Join-Path $sourceRoot $NewName
 $destinationRoot = Join-Path $CodexSkillsRoot 'personal'
 $oldLink = Join-Path $destinationRoot $OldName
 $newLink = Join-Path $destinationRoot $NewName
-$backupRoot = Join-Path $env:USERPROFILE '.codex\skill-link-backups'
+$backupRoot = Resolve-SkillPath -PathValue $config.paths.backupRoot -RepoRoot $RepoRoot
 
 if (-not (Test-Path -LiteralPath $oldSource)) {
     throw "Source skill was not found: $oldSource"
