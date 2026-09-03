@@ -33,6 +33,8 @@ E:\Codex\skills-governance
 - **上传方**：只在 `skills/personal/<skill-name>/` 编辑，检查敏感内容，校验 Skill，提交并推送 `main`，交付提交号和验证结果。
 - **接入方**：在本机仓库执行 `git pull --ff-only`，运行更新脚本，检查 Junction 目标和接入提交号；不得直接编辑发现目录。
 
+可显式使用 `$nacos upload` 或 `$nacos sync`；未带参数时，根据“发布/推送”或“拉取/接入”的语境选择方向，意图不明确时先询问。
+
 ## 日常操作
 
 上传方完成提交后，接入方执行：

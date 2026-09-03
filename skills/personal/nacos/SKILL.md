@@ -1,6 +1,6 @@
 ---
 name: nacos
-description: Use when synchronizing personal Codex skills through a private GitHub repository as a low-cost Registry-style workflow. Keep one canonical source, preserve the personal/company boundary, and update local Codex discovery safely.
+description: "Use for two-mode personal Codex Skill governance through a private GitHub repository: upload changes to the canonical source or sync the canonical source into local discovery. With no mode parameter, infer the behavior from the user's intent."
 ---
 
 # GitHub Skill Sync Workflow
@@ -22,6 +22,26 @@ description: Use when synchronizing personal Codex skills through a private GitH
 仓库根目录的 `skill-links.json` 是事实来源清单：仓库 `skills/personal/` 下的每个 Skill 默认必须映射为本机发现目录下的 Junction。未进入仓库的本地 Skill 必须显式列入 `localOnlySkills`，否则视为未治理状态。
 
 同步脚本默认建立 Junction；只有明确需要临时副本时才传入 `-Copy`。
+
+## Mode parameters
+
+Use an explicit mode when the user provides one:
+
+| 参数 | 行为 |
+| --- | --- |
+| `upload` | 执行上传方流程：校验、提交并推送 GitHub。 |
+| `sync` | 执行接入方流程：拉取 GitHub、建立 Junction 并校验本地。 |
+
+典型调用：`$nacos upload`、`$nacos sync`。
+
+未提供参数时按语境选择：
+
+- 出现“上传、发布、提交、推送、把修改同步给其他电脑”等意图，选择 `upload`。
+- 出现“同步、拉取、更新、接入本机、从仓库恢复”等意图，选择 `sync`。
+- 只有“修改 Skill”但没有发布或接入意图时，不执行外部变更；先询问用户要上传还是仅保留本地修改。
+- 语境同时包含上传和接入两个方向时，按“先上传、再接入”的顺序执行，并在上传完成后重新确认接入目标。
+
+显式参数优先于语境推断；参数与用户明确意图冲突时停止并说明冲突。
 
 ## 上传方：发布 Skill
 
