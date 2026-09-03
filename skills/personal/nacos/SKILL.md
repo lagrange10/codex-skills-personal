@@ -1,11 +1,11 @@
 ---
-name: nacos-skill-sync
+name: nacos-skill-in-one
 description: "Use for two-mode personal Codex Skill governance through a private GitHub repository: upload changes to the canonical source or sync the canonical source into local discovery. With no mode parameter, infer the behavior from the user's intent."
 ---
 
 # GitHub Skill Sync Workflow
 
-这里的 `nacos-skill-sync` 是同步治理入口；实际媒介是 GitHub 私有仓库，不要求运行 Nacos 或购买 MSE。
+这里的 `nacos-skill-in-one` 是同步治理入口；实际媒介是 GitHub 私有仓库，不要求运行 Nacos 或购买 MSE。
 
 ## Authority
 
@@ -32,7 +32,7 @@ Use an explicit mode when the user provides one:
 | `upload` | 执行上传方流程：校验、提交并推送 GitHub。 |
 | `sync` | 执行接入方流程：拉取 GitHub、建立 Junction 并校验本地。 |
 
-典型调用：`$nacos-skill-sync upload`、`$nacos-skill-sync sync`。
+典型调用：`$nacos-skill-in-one upload`、`$nacos-skill-in-one sync`。
 
 未提供参数时按语境选择：
 
