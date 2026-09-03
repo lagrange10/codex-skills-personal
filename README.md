@@ -16,7 +16,8 @@
 │  ├─ rename-personal-skill.ps1      迁移 Skill 目录和 Junction
 │  ├─ sync-personal-skills.ps1       按仓库内容建立或刷新 Junction
 │  ├─ update-personal-skills.ps1     拉取 GitHub 后执行同步和校验
-│  └─ validate-skill-links.ps1       检查唯一信源、链接目标和遗留入口
+│  ├─ validate-skill-links.ps1       检查唯一信源、链接目标和遗留入口
+│  └─ skill-config.ps1               读取 nacos.config.json 的配置
 └─ skills/
    └─ personal/
       ├─ nacos-skill-in-one/         GitHub 媒介同步治理 Skill
@@ -39,7 +40,7 @@
 - **首次初始化**：用 `bootstrap-skill-repo.ps1` 克隆已有私有仓库，或调用已登录的 `gh` 创建新私有仓库；路径写入 `nacos.config.json`。
 - **目录迁移**：用 `rename-personal-skill.ps1` 同步改名仓库目录、frontmatter 和本机 Junction，旧入口保留在备份目录。
 
-可显式使用 `$nacos-skill-in-one upload` 或 `$nacos-skill-in-one sync`；未带参数时，根据“发布/推送”或“拉取/接入”的语境选择方向，意图不明确时先询问。
+可显式使用 `$nacos-skill-in-one bootstrap`、`upload`、`sync` 或 `rename`；未带参数时，根据语境选择方向，意图不明确时先询问。
 
 ## 日常操作
 
