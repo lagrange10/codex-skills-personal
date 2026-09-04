@@ -5,7 +5,17 @@
   "linkType": "junction",
   "localOnlySkills": [
     "bbk-route",
-    "bbk-runtime-debug"
+    "bbk-runtime-debug",
+    "compare-ecommerce-brands",
+    "desktop-observation",
+    "grill-me",
+    "grilling",
+    "hatch-pet",
+    "karpathy-guidelines",
+    "leader",
+    "self-compound",
+    "understand-new-module",
+    "unity-code-flow-core.local-backup"
   ],
   "legacyPaths": [
     "%USERPROFILE%/.codex/skills/work/personal-computer-control-guide"
