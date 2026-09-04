@@ -9,7 +9,9 @@ description: Use when operating Windows desktop applications, browsers, or Andro
 
 ## 不能调用的情况
 
+
 已有 MCP 的软件，除非卡住了，不然不要调用电脑控制干预。例如 UnityMCP 应优先使用其原生 MCP 能力。
+即便是电脑使用本身，浏览器也应该优先用浏览器控制，不得越级控制电脑本身。
 
 ## 执行原则
 
