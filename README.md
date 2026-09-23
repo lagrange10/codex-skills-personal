@@ -23,7 +23,6 @@
    └─ personal/
       ├─ nacos-skill-in-one/         GitHub 媒介同步治理 Skill
       ├─ sync-acceptance-probe/      最小同步与发现验收 Skill
-      ├─ unity-code-flow-core/       Unity/C# 通用代码流核心
       └─ personal-computer-control-guide/
                                       Windows、浏览器和模拟器控制指南
 ```

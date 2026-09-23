@@ -218,7 +218,7 @@ Git 配置、Git 上传和 `gh` 均不可用时，记录各自失败原因，最
 公司 Skill 不进入个人仓库。公司适配层可以引用本地同步后的个人核心，例如：
 
 ```text
-..\..\personal\unity-code-flow-core\SKILL.md
+..\..\personal\<skill-name>\SKILL.md
 ```
 
 适配层只增加公司上下文，不复制个人核心内容。
