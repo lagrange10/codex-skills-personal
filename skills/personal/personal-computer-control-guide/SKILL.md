@@ -15,7 +15,7 @@ description: Use when operating Windows desktop applications, browsers, or Andro
 
 ## 执行原则
 
-1. 先初始化并使用 `computer-use` 观察目标应用，再决定是否需要图形界面操作。
+1. 先初始化并使用 `computer-use` 观察目标应用，再决定是否需要图形界面操作。涉及浏览器时固定使用 Microsoft Edge；不得用其他浏览器替代。
 2. 能通过应用原生 API、CLI、ADB 或其他已授权命令完成或核验时，优先使用命令。
 3. 每次操作前读取当前窗口状态；操作后立即刷新状态，不复用过期的坐标或元素索引。
 4. 只在 `workflows/` 中存在匹配且已验证的流程卡时直接复用；未命中时在已知边界内探索。
@@ -23,7 +23,7 @@ description: Use when operating Windows desktop applications, browsers, or Andro
 
 ## Computer Use 阻断
 
-如果初始化出现 `Module not found`、`%40oai`、`apps` 为空或 `computer` surface 未启用，先读取并执行 [Computer Use Unblocker](subskills/computer-use-unblocker/SKILL.md)，恢复后再回到正常流程。
+如果初始化出现 `Module not found`、`%40oai`、`apps` 为空或 `computer` surface 未启用，先读取并执行唯一的 [Computer Use Unblocker](../computer-use-unblocker/SKILL.md)。每次 unblocker 调用都要实际操作并验证 Edge 和 Windows 原生桌面两条通道；任一未通过都不能报告恢复，之后再回到正常流程。
 
 ## 流程卡格式
 
