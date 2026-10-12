@@ -1,0 +1,21 @@
+{
+  "lang": "zh-CN",
+  "statuses": {"PASS": "通过", "FAIL": "未通过", "WARN": "未闭合", "DEFERRED": "暂缓", "NA": "不适用"},
+  "modes": {"dynamic": "实际运行验收", "static": "代码检查", "mixed": "运行与代码检查"},
+  "acLabel": "AC", "checkTitle": "验收点", "resultLabel": "结论",
+  "operationColumn": "本次实际操作序列", "conclusionColumn": "这次证明了什么，还差什么",
+  "expand": "展开实际操作", "staticNote": "代码已检查，运行未验",
+  "checksTitle": "项验收，一眼看完成度",
+  "guide": "整项全部闭合才算通过。已完成子项勾选，其余保留空框；暂缓表示用户明确延后，未闭合包括缺输入或未测，均不算通过。",
+  "all": "全部", "searchPlaceholder": "搜索 AC、业务、操作或缺口",
+  "figuresTitle": "实际操作与界面截图", "gapsTitle": "仍需关注",
+  "engineeringTitle": "交付、检查与测试影响", "figureLabel": "Fig",
+  "operationLabel": "操作", "visualLabel": "视觉", "remainingLabel": "未覆盖部分",
+  "completeLabel": "已完成子项", "pendingLabel": "还差什么",
+  "referenceLabel": "参考图", "clickOriginal": "点击查看原图",
+  "missingImage": "未取得可用截图，不能据此判断视觉通过。",
+  "noFigures": "本次未提供界面截图，请查看各验收项的实际证据范围。",
+  "sourcesTitle": "原始证据与依据", "dataLabel": "报告数据",
+  "checksNav": "验收列表", "figuresNav": "截图证据", "engineeringNav": "交付与检查",
+  "proofLabel": "证据来源", "deferLabel": "暂缓依据", "figureMore": "检查范围与未覆盖部分"
+}

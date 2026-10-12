@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="@@LANG@@">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>@@TITLE@@</title>
+<style>
+:root{--ink:#1e2d38;--muted:#617585;--line:#dce6ec;--blue:#2b6586;--bg:#f4f8fa}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.8 system-ui,"Microsoft YaHei",sans-serif}
+main{max-width:1340px;margin:auto;padding:34px 24px 80px}h1{font-size:30px;line-height:1.4;margin:12px 0}h2{font-size:23px;margin:36px 0 18px}h3{font-size:19px;margin:6px 0 12px}p{margin:8px 0}
+a{color:var(--blue);text-underline-offset:3px}.meta,.code,.caption,.proof{color:var(--muted);font-size:13px}.lead{font-size:18px;max-width:1000px}
+nav{display:flex;gap:20px;flex-wrap:wrap;margin:18px 0}.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:20px 0}
+.metric,.panel,.figure-card{background:white;border:1px solid var(--line);border-radius:10px;padding:20px}.metric{display:flex;align-items:center;gap:16px}.metric strong{font-size:30px}
+.badge{font-size:13px;border-radius:5px;padding:3px 9px;display:inline-block;white-space:nowrap;background:#edf1f3;color:#516370}.PASS{background:#e6f5ef;color:#1c7756}.FAIL{background:#ffeceb;color:#a42f34}.WARN,.DEFERRED{background:#fff4db;color:#8a671d}
+.filters{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0}button,input{font:inherit;color:var(--ink);background:white;border:1px solid #b8cbd7;border-radius:6px;padding:8px 12px}button{cursor:pointer}button.active{background:var(--blue);color:white;border-color:var(--blue)}input[type=search]{flex:1;min-width:230px}
+:focus-visible{outline:3px solid #8dc4e5;outline-offset:2px}.table-scroll{overflow:auto;background:white;border:1px solid var(--line);border-radius:9px}table{width:100%;min-width:1140px;border-collapse:collapse;font-size:14px}th,td{text-align:left;padding:15px 16px;border-bottom:1px solid var(--line);vertical-align:top}th{background:#eaf1f5}td:first-child{width:65px;white-space:nowrap}td:nth-child(2){width:165px}td:nth-child(3){width:100px}.operation-cell{width:390px;min-width:330px}.conclusion-cell{min-width:280px}td:last-child{width:35%}
+details{border-top:1px solid var(--line);padding-top:10px;margin-top:13px}summary{cursor:pointer}ol{padding-left:20px;margin:8px 0}li{margin:5px 0}.checklist{list-style:none;padding:0}.checklist input{margin:0 8px 0 0;padding:0;vertical-align:middle;accent-color:#267955}.subcheck{margin:12px 0}.hidden{display:none}
+.figure-card{margin:20px 0;scroll-margin-top:18px}.figure-card figure{margin:0}.figure-heading{margin-bottom:14px}.sequence{margin:12px 0 16px}.results{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:12px 0}.comparison{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:20px}.reference{padding-top:3px}.image{display:block}img{display:block;width:100%;height:auto;border:1px solid var(--line);border-radius:6px}.caption{display:block;margin-top:6px}.missing{padding:30px;background:#f5f7f8;color:var(--muted)}tr{scroll-margin-top:18px}footer{margin-top:32px;font-size:13px;color:var(--muted)}[hidden]{display:none!important}
+@media(max-width:850px){main{padding:24px 14px 60px}.metrics{grid-template-columns:repeat(2,1fr)}.comparison{grid-template-columns:1fr}h1{font-size:25px}.metric{padding:12px;gap:10px}}
+@media print{.filters{display:none}main{max-width:none;padding:10px}.table-scroll{overflow:visible}table{min-width:0}.operation-cell{min-width:0}details{display:block}.figure-card{break-inside:avoid}}
+</style>
+</head>
+<body><main>
+<div class="meta">@@META@@</div><h1>@@TITLE@@</h1><p class="lead">@@OUTCOME@@</p><p>@@SCOPE@@</p>
+<nav><a href="#acceptance">@@L_checksNav@@</a>@@FIGURE_NAV@@<a href="#engineering">@@L_engineeringNav@@</a></nav>
+<div class="metrics">@@METRICS@@</div>@@GAPS@@
+<h2 id="acceptance">@@COUNT@@ @@L_checksTitle@@</h2><p>@@L_guide@@</p>
+<div class="filters" aria-label="@@L_checksNav@@">
+<button class="active" data-filter="ALL" aria-pressed="true">@@L_all@@</button>
+<button data-filter="PASS" aria-pressed="false">@@S_PASS@@</button><button data-filter="FAIL" aria-pressed="false">@@S_FAIL@@</button>
+<button data-filter="WARN" aria-pressed="false">@@S_WARN@@</button><button data-filter="DEFERRED" aria-pressed="false">@@S_DEFERRED@@</button>
+<input type="search" id="search" placeholder="@@L_searchPlaceholder@@" aria-label="@@L_searchPlaceholder@@">
+</div>
+<div class="table-scroll"><table><thead><tr><th>@@L_acLabel@@</th><th>@@L_checkTitle@@</th><th>@@L_resultLabel@@</th><th>@@L_operationColumn@@</th><th>@@L_conclusionColumn@@</th></tr></thead><tbody>@@ROWS@@</tbody></table></div>
+@@FIGURES@@
+<h2 id="engineering">@@L_engineeringTitle@@</h2><section class="panel">@@ENGINEERING@@</section>
+<footer><strong>@@L_sourcesTitle@@</strong><p>@@SOURCES@@</p></footer>
+</main>
+<script>
+let activeStatus='ALL';const buttons=[...document.querySelectorAll('[data-filter]')];const search=document.getElementById('search');
+function applyFilters(){const query=search.value.toLowerCase();document.querySelectorAll('tbody tr').forEach(row=>{row.hidden=(activeStatus!=='ALL'&&row.dataset.status!==activeStatus)||!row.textContent.toLowerCase().includes(query)});buttons.forEach(button=>{const chosen=button.dataset.filter===activeStatus;button.classList.toggle('active',chosen);button.setAttribute('aria-pressed',String(chosen))})}
+buttons.forEach(button=>button.addEventListener('click',()=>{activeStatus=button.dataset.filter;applyFilters()}));search.addEventListener('input',applyFilters);
+document.addEventListener('click',event=>{const link=event.target.closest('a[data-check]');if(!link)return;const row=document.getElementById(link.dataset.check);if(row&&row.hidden){activeStatus='ALL';search.value='';applyFilters()}});
+</script>
+</body></html>

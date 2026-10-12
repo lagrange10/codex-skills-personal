@@ -1,0 +1,6 @@
+interface:
+  display_name: "HTML 验收报告"
+  short_description: "将验证证据整理成可筛选验收表、操作步骤和带图名的截图报告"
+  default_prompt: "用 $html-verify 根据已有验证证据生成中文 HTML 报告，保留简洁操作摘要、可展开的实际步骤和具名截图。"
+policy:
+  allow_implicit_invocation: true
