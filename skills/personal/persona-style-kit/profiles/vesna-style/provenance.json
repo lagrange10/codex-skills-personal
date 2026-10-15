@@ -1,0 +1,204 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-10-15",
+  "upstream": {
+    "name": "Nuwa",
+    "repository": "https://github.com/alchaincyf/nuwa-skill",
+    "commit": "7fa1f60cfe3cf495e38c93626f239e06ecc2ee8e",
+    "license": "MIT",
+    "creator": "Huashu (花叔)",
+    "files": [
+      {
+        "path": "scripts/merge_research.py",
+        "upstreamPath": "scripts/merge_research.py",
+        "sha256": "bd371814fb32cf10ab171b0f5d20d5a0ca2e9f83570bdf763729d0ab3187c6a6",
+        "bytes": 5609,
+        "sourceSha256": "bd371814fb32cf10ab171b0f5d20d5a0ca2e9f83570bdf763729d0ab3187c6a6",
+        "modified": false,
+        "status": "executed-by-main-agent-in-phase-1.5",
+        "sourceUrl": "https://raw.githubusercontent.com/alchaincyf/nuwa-skill/7fa1f60cfe3cf495e38c93626f239e06ecc2ee8e/scripts/merge_research.py"
+      },
+      {
+        "path": "scripts/quality_check.py",
+        "upstreamPath": "scripts/quality_check.py",
+        "sha256": "1f34ded1f0d161db82c4ce789088e772f5670ebbdd632f17d90f9896ee4e978e",
+        "bytes": 5677,
+        "sourceSha256": "1f34ded1f0d161db82c4ce789088e772f5670ebbdd632f17d90f9896ee4e978e",
+        "modified": false,
+        "status": "executed-on-canonical-r4;3-of-6-exit-1;source-unchanged",
+        "sourceUrl": "https://raw.githubusercontent.com/alchaincyf/nuwa-skill/7fa1f60cfe3cf495e38c93626f239e06ecc2ee8e/scripts/quality_check.py",
+        "finalResult": {
+          "revision": "r4",
+          "passed": 3,
+          "total": 6,
+          "exitCode": 1,
+          "stdout": "references/validation/r4-upstream-quality.stdout.txt",
+          "behaviorValidation": false,
+          "sourceModified": false
+        }
+      },
+      {
+        "path": "LICENSE.nuwa.txt",
+        "upstreamPath": "LICENSE",
+        "sha256": "d0952e801d7484cc5344f41cc0378567d20a3c996b784eb97460287adde9ab37",
+        "bytes": 1072,
+        "sourceSha256": "d0952e801d7484cc5344f41cc0378567d20a3c996b784eb97460287adde9ab37",
+        "modified": false,
+        "status": "retained-license",
+        "sourceUrl": "https://raw.githubusercontent.com/alchaincyf/nuwa-skill/7fa1f60cfe3cf495e38c93626f239e06ecc2ee8e/LICENSE"
+      }
+    ],
+    "readMethodReferences": [
+      {
+        "upstreamPath": "SKILL.md",
+        "sha256": "218d2d2b0003255d152772f46586a39874d94d0df3480b5a6f51a274ef2249fd",
+        "sourceUrl": "https://raw.githubusercontent.com/alchaincyf/nuwa-skill/7fa1f60cfe3cf495e38c93626f239e06ecc2ee8e/SKILL.md",
+        "readDuringWorkflow": true,
+        "bundled": false,
+        "runtimeDependency": false
+      },
+      {
+        "upstreamPath": "references/extraction-framework.md",
+        "sha256": "71ba03c80f86141a5adaec1690e510d821ecfc30eca5dcf7b455ec6df2339e81",
+        "sourceUrl": "https://raw.githubusercontent.com/alchaincyf/nuwa-skill/7fa1f60cfe3cf495e38c93626f239e06ecc2ee8e/references/extraction-framework.md",
+        "readDuringWorkflow": true,
+        "bundled": false,
+        "runtimeDependency": false
+      },
+      {
+        "upstreamPath": "references/skill-template.md",
+        "sha256": "edce635b679f99194ad35f586b559d2f188201f4d19cfe3badd5ca03c379e175",
+        "sourceUrl": "https://raw.githubusercontent.com/alchaincyf/nuwa-skill/7fa1f60cfe3cf495e38c93626f239e06ecc2ee8e/references/skill-template.md",
+        "readDuringWorkflow": true,
+        "bundled": false,
+        "runtimeDependency": false
+      }
+    ]
+  },
+  "adaptation": {
+    "name": "persona-style-kit engineering expression adaptation",
+    "scope": [
+      "engineering-agent identity",
+      "all public Chinese engineering expression",
+      "evidence-based expression focus",
+      "explicit N/A",
+      "authorized offline verification limits"
+    ],
+    "notUpstreamClaims": [
+      "engineering examples",
+      "five expression observations",
+      "single-version CLI smoke and engineering review are task-specific;not-upstream-fidelity-certification"
+    ]
+  },
+  "deployment": {
+    "installation": "nested-profile-through-managed-parent-junction",
+    "publication": "personal-skill-repository-subfolder",
+    "hookValidation": "not-performed",
+    "existingHookChangedByPackagePreparation": false,
+    "junctionCreatedByPackagePreparation": false,
+    "gitCommitOrPushByPackagePreparation": false,
+    "existingHookChanged": false,
+    "repository": "https://github.com/lagrange10/codex-skills-personal",
+    "packagePath": "skills/personal/persona-style-kit",
+    "profilePath": "skills/personal/persona-style-kit/profiles/vesna-style",
+    "repositoryVisibility": "private"
+  },
+  "notes": [
+    "未打包第二个上游SKILL.md。",
+    "原始资料缓存不随包分发，也不是运行依赖。",
+    "r3历史报告与原始stdout保留其旧hash；当前正文使用r4 hash。",
+    "本版官方基础校验exit0，原版质量启发式真实3/6、exit1。",
+    "r4新Codex单版本小试已完成：2题3轮、3次请求；主Agent已读真实回答，技术语气仍偏普通教学说明。",
+    "人物表达与提炼入口同属个人仓库中的一个受管包；原始回答、请求、会话与认证不进入该包。",
+    "没有FIDELITY分数，不宣称完全还原人物或Nuwa全流程效果通过。"
+  ],
+  "validation": {
+    "currentRevision": "r4",
+    "entrypointSha256": "083a057b2eb2dd378b6c00a68976a42e0f72eb809c36fe6ec2f53ceb5356cbc3",
+    "currentChangeAndMainReviewRecord": "references/validation/r4-change-record.md",
+    "historicR3MainReview": "references/validation/main-review.md",
+    "historicR3EntrypointSha256": "e04c54d4c37127c529fa68e40283194ef72b10d74309d39fc664fcf26cd1e1b3",
+    "phase0Through3": "completed;existing-six-dimension-research-reused;current-r4-built-and-main-reviewed",
+    "phase4": {
+      "basicStructure": "completed;quick_validate-exit-0",
+      "upstreamQuality": "executed;3-of-6-exit-1;not-all-passed",
+      "historicIndependentStaticReview": "completed-for-r3;retained-as-history",
+      "currentR4MainReview": "completed;approved-for-single-version-trial",
+      "currentModelTrial": "completed;single-version;2-cases-3-turns",
+      "trialMode": "single-version-explicit-developer-instruction;not-blind",
+      "trialDoesNotVerify": [
+        "Hook",
+        "autonomous-discovery",
+        "real-tool-progress",
+        "long-term-stability"
+      ],
+      "fidelityScore": null,
+      "currentIndependentTechnicalReview": "completed;r4-technical-review.md"
+    },
+    "phase5": {
+      "dualViewStaticRefinement": "historic-completed;not-full-behavior-validation",
+      "completePostbuildDryRun": "not-executed",
+      "fullWorkflowEffectPassed": false
+    },
+    "tools": [
+      {
+        "tool": "quick_validate",
+        "revision": "r4",
+        "inputSha256": "083a057b2eb2dd378b6c00a68976a42e0f72eb809c36fe6ec2f53ceb5356cbc3",
+        "toolSha256": "6068513d924ed3559e186dfcdead7439129828dcf402167fd925c06dffbf2806",
+        "exitCode": 0,
+        "stdout": "references/validation/r4-quick-validate.stdout.txt",
+        "stdoutSha256": "6cf9e7f0d34ccd36dbd28f270cd28dd04277b2e1516bd4333ce7bb501d7b18d4",
+        "stderr": "references/validation/r4-quick-validate.stderr.txt",
+        "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "behaviorValidation": false
+      },
+      {
+        "tool": "upstream_quality",
+        "revision": "r4",
+        "inputSha256": "083a057b2eb2dd378b6c00a68976a42e0f72eb809c36fe6ec2f53ceb5356cbc3",
+        "toolSha256": "1f34ded1f0d161db82c4ce789088e772f5670ebbdd632f17d90f9896ee4e978e",
+        "exitCode": 1,
+        "stdout": "references/validation/r4-upstream-quality.stdout.txt",
+        "stdoutSha256": "31c6e00065bcca001146e394d9d8ea8463c5567894984e215c6b1504c8a1a928",
+        "stderr": "references/validation/r4-upstream-quality.stderr.txt",
+        "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "behaviorValidation": false
+      }
+    ],
+    "modelTrialResults": {
+      "summary": "references/validation/r4-smoke-main-review.md",
+      "model": "gpt-6.1-sol",
+      "reasoningEffort": "high",
+      "cliVersion": "0.162.1",
+      "cases": 2,
+      "answerTurns": 3,
+      "actualRequests": 3,
+      "newThreads": 2,
+      "resumes": 1,
+      "attemptsUsed": 1,
+      "automaticRetries": 0,
+      "blind": false,
+      "mainAgentPersonallyReviewed": true,
+      "relativeImprovementProved": false,
+      "personaFullyReproduced": false
+    },
+    "agentCollaboration": [
+      "research",
+      "synthesis-and-build",
+      "independent-static-review"
+    ],
+    "newCodexCliAnswerRequestsAsOfPackagePreparation": 0,
+    "newDedicatedBehaviorRequestsAsOfPackagePreparation": 0,
+    "newBlindTestRequests": 0,
+    "previousBatchBudgetsReopened": false,
+    "canonicalCopy": {
+      "frozenSourceRevision": "r3",
+      "filesIndividuallyMatchedBeforeR4Replacement": 31,
+      "originalArtifactAndSnapshotsModified": false
+    },
+    "newCodexCliAnswerRequests": 3,
+    "newDedicatedBehaviorRequests": 3
+  },
+  "revision": "r4"
+}

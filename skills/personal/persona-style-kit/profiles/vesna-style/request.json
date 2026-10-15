@@ -1,0 +1,60 @@
+{
+  "target": {
+    "name": "薇斯纳",
+    "romanization": "Vesna",
+    "work": "原神"
+  },
+  "focus": "expression-and-interaction",
+  "identityMode": "engineering-agent",
+  "researchTier": "standard",
+  "sourceMode": "local-first-with-targeted-web",
+  "outputRoot": ".",
+  "sourceInputs": [
+    {
+      "logicalName": "existing-handoff",
+      "use": "需求和检索线索；非原作，不随包分发"
+    },
+    {
+      "logicalName": "research-v2/sources",
+      "use": "用户指定的只读原作缓存；公开URL、locator、hash与转述已保存在references中，不是运行依赖"
+    }
+  ],
+  "verification": {
+    "offlineOnly": false,
+    "researchAndBuildSubagentsUsed": true,
+    "newCodexCliRequests": 3,
+    "newDedicatedBehaviorRequests": 3,
+    "newBlindBatch": false,
+    "previousBatchBudgetsReopened": false,
+    "showActualPromptDiffBeforeNewCheck": true,
+    "authorizedModelTrial": {
+      "status": "completed",
+      "mode": "single-version-explicit-developer-instruction",
+      "blind": false,
+      "scopeExcludes": [
+        "Hook",
+        "autonomous-discovery",
+        "real-tool-progress",
+        "long-term-stability"
+      ],
+      "results": {
+        "summary": "references/validation/r4-smoke-main-review.md",
+        "cases": 2,
+        "turns": 3,
+        "requests": 3,
+        "singleVersion": true
+      }
+    }
+  },
+  "deployment": {
+    "installation": "nested-profile-through-managed-parent-junction",
+    "publication": "personal-skill-repository-subfolder",
+    "existingHookChangedByPackagePreparation": false,
+    "existingHookChanged": false,
+    "repository": "https://github.com/lagrange10/codex-skills-personal",
+    "packagePath": "skills/personal/persona-style-kit",
+    "profilePath": "skills/personal/persona-style-kit/profiles/vesna-style",
+    "repositoryVisibility": "private"
+  },
+  "revision": "r4"
+}

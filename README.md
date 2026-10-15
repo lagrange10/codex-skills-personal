@@ -29,6 +29,10 @@
 
 公司专属 Skill 不放入这个个人仓库。公司适配层可以引用本机同步后的个人核心，但不能复制核心内容。
 
+## 人物表达提炼包
+
+[persona-style-kit](skills/personal/persona-style-kit/README.md) 是个人库中的一个子目录，包含顶层人物研究与提炼入口，以及 `profiles/vesna-style/` 下的薇斯纳表达候选。通过同一个受管目录维护，不使用独立分发仓库。整包和单独人物候选的安装路径见 [安装索引](skills/personal/persona-style-kit/assets/distribution/INSTALL.md)；本仓库为私有仓库，安装者须先取得对应 GitHub 访问权限。人物当前试用结论保留在包内，安装不代表已经充分还原角色。
+
 ## nacos-skill-in-one Skill
 
 `nacos-skill-in-one` 是同步治理入口；当前实现不需要运行 Nacos 或购买 MSE，GitHub/Git 远端承担媒介和版本历史。

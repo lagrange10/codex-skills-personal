@@ -1,0 +1,228 @@
+{
+  "schemaVersion": 1,
+  "revision": "r4",
+  "generatedAt": "2026-10-15",
+  "entrypoint": "SKILL.md",
+  "candidateSha256": "083a057b2eb2dd378b6c00a68976a42e0f72eb809c36fe6ec2f53ceb5356cbc3",
+  "fileCount": 40,
+  "files": [
+    {
+      "path": ".gitattributes",
+      "bytes": 8,
+      "sha256": "705fd4d6451a31d36b3df7de96f83f30ac976c9b4a6d1e51671d8e2f33e2d0da"
+    },
+    {
+      "path": "LICENSE",
+      "bytes": 1067,
+      "sha256": "b2ece89a7991dc04d58bb82d2b9e20a4199aa943f969bc0aa73d807b1f776761"
+    },
+    {
+      "path": "LICENSE.nuwa.txt",
+      "bytes": 1072,
+      "sha256": "d0952e801d7484cc5344f41cc0378567d20a3c996b784eb97460287adde9ab37"
+    },
+    {
+      "path": "provenance.json",
+      "bytes": 8994,
+      "sha256": "e95ed1867ca1d630ef94920d5224e8c9178290c7a6aa7b57c43f24008d9fd33a"
+    },
+    {
+      "path": "README.md",
+      "bytes": 2691,
+      "sha256": "70c06c1b8fb7b8ddcd421b167a340a900a376314663165570785f808eb6dba1a"
+    },
+    {
+      "path": "references/research/01-writings.md",
+      "bytes": 7867,
+      "sha256": "58f3efd2dde786181af7566b1381cab9e2e5895661b6bdf6897fe7527de575f3"
+    },
+    {
+      "path": "references/research/02-conversations.md",
+      "bytes": 21593,
+      "sha256": "53ae224b85479954657c0461e6f61136541c424ae55cc3b8f3fb87e4115fb66d"
+    },
+    {
+      "path": "references/research/03-expression-dna.md",
+      "bytes": 19215,
+      "sha256": "279a860d02d9909882c8c1ad18cc647c65e2a2c44f9bbbcb9afcce2b71024119"
+    },
+    {
+      "path": "references/research/04-external-views.md",
+      "bytes": 12653,
+      "sha256": "d8104d70af018bea0d7bf0944705484c94b696933c8e0f0e3f8f13e2a8c2ccba"
+    },
+    {
+      "path": "references/research/05-decisions.md",
+      "bytes": 15523,
+      "sha256": "0c3e5e3fa0415993f16493231b1e346572a4b2b7972ab326f2a13bba33d2fc2f"
+    },
+    {
+      "path": "references/research/06-timeline.md",
+      "bytes": 7272,
+      "sha256": "409c48df67b516521e2e460d2b8b433b964716e67a7dfa1e7507b6198c3a5177"
+    },
+    {
+      "path": "references/research/07-synthesis.md",
+      "bytes": 21061,
+      "sha256": "d90323a4de731dfdebd4d017af81bc4536450c7bb52b400b7c5d677bd078b70d"
+    },
+    {
+      "path": "references/sources/conversations-source-ledger.md",
+      "bytes": 4214,
+      "sha256": "548732068678618f7ad6a8a3a64ac36ef9dafa955401443eb1f2e974b85e2189"
+    },
+    {
+      "path": "references/sources/decisions-source-ledger.md",
+      "bytes": 3153,
+      "sha256": "979602bc0b606d8f62300a2a508bdd971c1b84460a89c2e43638929586db812c"
+    },
+    {
+      "path": "references/sources/expression-sampling.json",
+      "bytes": 9436,
+      "sha256": "8b42d3769a8321904e9ed2453cc18cff8e95101378a55a47e3c8da3326f4f2f0"
+    },
+    {
+      "path": "references/sources/expression-source-notes.md",
+      "bytes": 4068,
+      "sha256": "d3f6bc88f2e1064798a43b8335337d4ed281733d63b0e4e05c7f35f7a650dd3e"
+    },
+    {
+      "path": "references/sources/external-original-notes.md",
+      "bytes": 5713,
+      "sha256": "bf6bc3661a5bc5c1e78f58c43a9ead01ec681942df772507352c46f8ee5e4e0f"
+    },
+    {
+      "path": "references/sources/external-web-notes.md",
+      "bytes": 4810,
+      "sha256": "1c956babc9ec9ceff2a70df1cd327790b772cdf447ea71df0fd57291d15b408a"
+    },
+    {
+      "path": "references/sources/index.md",
+      "bytes": 6917,
+      "sha256": "0dcdac2f8825bfabeca4f4ff842f6b177d903a74824690c327452a6f2993498a"
+    },
+    {
+      "path": "references/sources/timeline-source-notes.md",
+      "bytes": 3063,
+      "sha256": "073d7e2a9f663ef40a16c96108192bd470fee097829d39d5c4ab246497c703c7"
+    },
+    {
+      "path": "references/sources/writings-source-notes.md",
+      "bytes": 2345,
+      "sha256": "a94fbf010ca5aa98524038f9504a79cb3f42f726c0d652171c2cd5388cf54ac2"
+    },
+    {
+      "path": "references/validation/execution-status.md",
+      "bytes": 3993,
+      "sha256": "5ae180ee00d745c45536e448b37968120edb8c4b44407eb1860fee4555c92e79"
+    },
+    {
+      "path": "references/validation/main-review.md",
+      "bytes": 4382,
+      "sha256": "4edff1e4b7f91568905593be391497ca8c0bb8bcfc6dc7c2d83a677a1393747f"
+    },
+    {
+      "path": "references/validation/phase-1.5-main-review.md",
+      "bytes": 3147,
+      "sha256": "c8d00b172c6a935214e81d07f76a8a44fb1eef9c8d8a09387ed4c87d9847f029"
+    },
+    {
+      "path": "references/validation/phase-1.5-upstream-merge.txt",
+      "bytes": 1726,
+      "sha256": "3a8a55fa6d9518e9d018c4392f2395644feb5c71352b32ed6d766acf9088f74b"
+    },
+    {
+      "path": "references/validation/phase-2.5-main-review.md",
+      "bytes": 1260,
+      "sha256": "94862a2b92c6cd243cff43b667b39a3e18e6fdfa82200b251bf09e0f38c374f0"
+    },
+    {
+      "path": "references/validation/r3-quick-validate.stdout.txt",
+      "bytes": 17,
+      "sha256": "6cf9e7f0d34ccd36dbd28f270cd28dd04277b2e1516bd4333ce7bb501d7b18d4"
+    },
+    {
+      "path": "references/validation/r3-upstream-quality.stdout.txt",
+      "bytes": 598,
+      "sha256": "31c6e00065bcca001146e394d9d8ea8463c5567894984e215c6b1504c8a1a928"
+    },
+    {
+      "path": "references/validation/r4-change-record.md",
+      "bytes": 2937,
+      "sha256": "d366d3f00cc2484b43593084d38ddf812875485919ab4bf9a75c34bb2e55793e"
+    },
+    {
+      "path": "references/validation/r4-quick-validate.stderr.txt",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "references/validation/r4-quick-validate.stdout.txt",
+      "bytes": 17,
+      "sha256": "6cf9e7f0d34ccd36dbd28f270cd28dd04277b2e1516bd4333ce7bb501d7b18d4"
+    },
+    {
+      "path": "references/validation/r4-smoke-main-review.md",
+      "bytes": 2550,
+      "sha256": "13374fb0055dab1763c1de34eac5d6c7aae8df848482a89e274ea99a74f76cff"
+    },
+    {
+      "path": "references/validation/r4-technical-review.md",
+      "bytes": 3612,
+      "sha256": "350c5d67f20d87feac974042a487c293176f7996e4554c8b4d1f2067c61ff99f"
+    },
+    {
+      "path": "references/validation/r4-tool-results.json",
+      "bytes": 1452,
+      "sha256": "dfb9a671980c3cec7c045eb47df2eeab3355915017e2dd42094e2d600fe67029"
+    },
+    {
+      "path": "references/validation/r4-upstream-quality.stderr.txt",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "references/validation/r4-upstream-quality.stdout.txt",
+      "bytes": 598,
+      "sha256": "31c6e00065bcca001146e394d9d8ea8463c5567894984e215c6b1504c8a1a928"
+    },
+    {
+      "path": "request.json",
+      "bytes": 1877,
+      "sha256": "33fa0abae30cb474401fdf556b6de2155002026bc2377231b05f769f0d0dd1c0"
+    },
+    {
+      "path": "scripts/merge_research.py",
+      "bytes": 5609,
+      "sha256": "bd371814fb32cf10ab171b0f5d20d5a0ca2e9f83570bdf763729d0ab3187c6a6"
+    },
+    {
+      "path": "scripts/quality_check.py",
+      "bytes": 5677,
+      "sha256": "1f34ded1f0d161db82c4ce789088e772f5670ebbdd632f17d90f9896ee4e978e"
+    },
+    {
+      "path": "SKILL.md",
+      "bytes": 22324,
+      "sha256": "083a057b2eb2dd378b6c00a68976a42e0f72eb809c36fe6ec2f53ceb5356cbc3"
+    }
+  ],
+  "state": "canonical-personal-package;profile-nested;existing-trial-evidence-unchanged",
+  "manifestExcludes": [
+    "manifest.json"
+  ],
+  "verificationSummary": {
+    "officialQuickValidateExitCode": 0,
+    "upstreamQualityPassed": 3,
+    "upstreamQualityTotal": 6,
+    "upstreamQualityExitCode": 1,
+    "mainReview": "current-r4-completed-approved-for-trial",
+    "independentStaticReview": "r3-history-retained",
+    "currentModelTrial": "pending",
+    "trialMode": "single-version-explicit-developer-instruction;not-blind",
+    "fidelityScore": null,
+    "completePhase5DryRun": false,
+    "previousBatchBudgetsReopened": false
+  },
+  "verificationNote": "清单hash只用于文件完整性；不证明模型风格、Hook、自主发现或工具进展。"
+}

@@ -1,8 +1,8 @@
 # persona-style-kit
 
-在现有 Codex 窗口中复用 Nuwa 原版流程，研究指定人物的表达和互动方式，生成保持工程 Agent 身份的风格 Skill。本包是工作流入口；包含原版资源与外置适配，尚不是已经蒸馏好或验证有效的具体人物。
+在现有 Codex 窗口中复用 Nuwa 原版流程，研究指定人物的表达和互动方式，生成保持工程 Agent 身份的风格 Skill。本目录是个人 Skill 仓库中的一个完整包：顶层是提炼工作流，`profiles/` 保存已经提炼的人物表达候选。
 
-公开分发与安装路径见 [安装索引](assets/distribution/INSTALL.md)。已提炼的人物包与本生成工作流分别安装；示例包的当前验证状态以其随附记录为准。
+信源为私有个人仓库 [lagrange10/codex-skills-personal](https://github.com/lagrange10/codex-skills-personal)，路径 `skills/personal/persona-style-kit`。整包安装即包含提炼入口和 [vesna-style 人物候选](profiles/vesna-style/README.md)，也可只安装该 nested profile；两种方式二选一。具体路径与访问要求见 [安装索引](assets/distribution/INSTALL.md)，人物效果以其随附验证记录为准。
 
 ## 使用
 
@@ -20,7 +20,7 @@
 - **本包适配**：只调整聚焦方向、工程身份、事实职责、路径、用户可见表达与验证边界；模板差异单独保留。
 - **SillyTavern/OpenClaw**：只有架构参考，未集成、未安装、没有运行依赖。选用它们的原版运行器需要新的聊天入口，不属于本次当前窗口方案。
 
-Nuwa 原版入口改名为 `assets/upstream/nuwa/SKILL.upstream.md`，内容未改，避免在递归发现时作为第二个 Skill 暴露。包只保留顶层一个 `SKILL.md`。原版 README 中链接到的全部示例/媒体不随包镜像。
+Nuwa 原版入口改名为 `assets/upstream/nuwa/SKILL.upstream.md`，内容未改，避免递归发现未经适配的上游入口。本包有两个有意提供的 `SKILL.md`：顶层 `persona-style-kit` 提炼入口，以及 `profiles/vesna-style/SKILL.md` 人物表达入口。两者同属一个受管目录，不再建立单独的顶层人物包发现链接。原版 README 中链接到的全部示例/媒体不随包镜像。
 
 ## 依赖与验证
 
@@ -31,6 +31,7 @@ Nuwa 原版入口改名为 `assets/upstream/nuwa/SKILL.upstream.md`，内容未�
 ## 文件
 
 - [入口](SKILL.md)
+- [人物表达候选](profiles/vesna-style/README.md)与[人物 Skill](profiles/vesna-style/SKILL.md)
 - [工程适配](references/engineering-adapter.md)与[模板 diff](references/template-adaptation.diff)
 - [输入/输出契约](references/output-contract.md)
 - [采用方案与边界](references/integration-plan.md)
