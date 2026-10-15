@@ -21,7 +21,7 @@ skills/personal/persona-style-kit
 skills/personal/vesna-style
 ```
 
-安装后重启 Codex，再调用：
+安装后从下一轮开始调用：
 
 ```text
 使用 $vesna-style。请耐心解释接下来这个技术问题，默认我刚接手这个模块；公开进展和最后回复也沿用这套交流方式。

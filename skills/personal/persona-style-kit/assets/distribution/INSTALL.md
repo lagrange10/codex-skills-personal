@@ -17,7 +17,7 @@ skills/personal/persona-style-kit
 skills/personal/vesna-style
 ```
 
-只需要一个包时，删除另一条路径即可。安装器遇到已存在的同名目录会停止；先确认旧包来自哪里，再决定如何更新，避免覆盖已有修改。成功安装后，重启 Codex，再调用 `$persona-style-kit` 或 `$vesna-style`。
+只需要一个包时，删除另一条路径即可。安装器遇到已存在的同名目录会停止；先确认旧包来自哪里，再决定如何更新，避免覆盖已有修改。成功安装后，从下一轮开始调用 `$persona-style-kit` 或 `$vesna-style`。
 
 ## 使用安装器命令行
 
