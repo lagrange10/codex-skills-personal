@@ -1,0 +1,106 @@
+[
+  {
+    "path": "SKILL.md",
+    "packagePath": "assets/upstream/nuwa/SKILL.upstream.md",
+    "sha256": "218d2d2b0003255d152772f46586a39874d94d0df3480b5a6f51a274ef2249fd",
+    "bytes": 39167,
+    "url": "https://raw.githubusercontent.com/alchaincyf/nuwa-skill/7fa1f60cfe3cf495e38c93626f239e06ecc2ee8e/SKILL.md",
+    "modified": false
+  },
+  {
+    "path": "LICENSE",
+    "packagePath": "assets/upstream/nuwa/LICENSE",
+    "sha256": "d0952e801d7484cc5344f41cc0378567d20a3c996b784eb97460287adde9ab37",
+    "bytes": 1072,
+    "url": "https://raw.githubusercontent.com/alchaincyf/nuwa-skill/7fa1f60cfe3cf495e38c93626f239e06ecc2ee8e/LICENSE",
+    "modified": false
+  },
+  {
+    "path": "README.md",
+    "packagePath": "assets/upstream/nuwa/README.md",
+    "sha256": "6592c85a30980914efaf87d36b300d3cf17b85127a4d80305b73e66ae783c365",
+    "bytes": 18058,
+    "url": "https://raw.githubusercontent.com/alchaincyf/nuwa-skill/7fa1f60cfe3cf495e38c93626f239e06ecc2ee8e/README.md",
+    "modified": false
+  },
+  {
+    "path": "COMMUNITY.md",
+    "packagePath": "assets/upstream/nuwa/COMMUNITY.md",
+    "sha256": "4f934714186691112933a6c2fda1cd5feb21bab57cbfa2fb086eb7f803ec9074",
+    "bytes": 2299,
+    "url": "https://raw.githubusercontent.com/alchaincyf/nuwa-skill/7fa1f60cfe3cf495e38c93626f239e06ecc2ee8e/COMMUNITY.md",
+    "modified": false
+  },
+  {
+    "path": "CONTRIBUTING.md",
+    "packagePath": "assets/upstream/nuwa/CONTRIBUTING.md",
+    "sha256": "03cf37dbc7810055af0cf10ac5a67289be19c5a97addede3fa3af32501a3ddf8",
+    "bytes": 3492,
+    "url": "https://raw.githubusercontent.com/alchaincyf/nuwa-skill/7fa1f60cfe3cf495e38c93626f239e06ecc2ee8e/CONTRIBUTING.md",
+    "modified": false
+  },
+  {
+    "path": "references/about-author.md",
+    "packagePath": "assets/upstream/nuwa/references/about-author.md",
+    "sha256": "4bb3dd5b67560d039762abf695b92701348fbdfd488f4f5428cd8383b2c107c5",
+    "bytes": 9941,
+    "url": "https://raw.githubusercontent.com/alchaincyf/nuwa-skill/7fa1f60cfe3cf495e38c93626f239e06ecc2ee8e/references/about-author.md",
+    "modified": false
+  },
+  {
+    "path": "references/extraction-framework.md",
+    "packagePath": "assets/upstream/nuwa/references/extraction-framework.md",
+    "sha256": "71ba03c80f86141a5adaec1690e510d821ecfc30eca5dcf7b455ec6df2339e81",
+    "bytes": 4969,
+    "url": "https://raw.githubusercontent.com/alchaincyf/nuwa-skill/7fa1f60cfe3cf495e38c93626f239e06ecc2ee8e/references/extraction-framework.md",
+    "modified": false
+  },
+  {
+    "path": "references/fidelity-scorecard.md",
+    "packagePath": "assets/upstream/nuwa/references/fidelity-scorecard.md",
+    "sha256": "6f1a488529a087e211cbabdc46f6607838b685757f413db81522ec6db8c574e3",
+    "bytes": 3420,
+    "url": "https://raw.githubusercontent.com/alchaincyf/nuwa-skill/7fa1f60cfe3cf495e38c93626f239e06ecc2ee8e/references/fidelity-scorecard.md",
+    "modified": false
+  },
+  {
+    "path": "references/skill-template.md",
+    "packagePath": "assets/upstream/nuwa/references/skill-template.md",
+    "sha256": "edce635b679f99194ad35f586b559d2f188201f4d19cfe3badd5ca03c379e175",
+    "bytes": 3999,
+    "url": "https://raw.githubusercontent.com/alchaincyf/nuwa-skill/7fa1f60cfe3cf495e38c93626f239e06ecc2ee8e/references/skill-template.md",
+    "modified": false
+  },
+  {
+    "path": "scripts/download_subtitles.sh",
+    "packagePath": "assets/upstream/nuwa/scripts/download_subtitles.sh",
+    "sha256": "6b729f2117c552ca7a35013c0c7b2cac849db7057b7e5b6285d9a89c6ce93598",
+    "bytes": 1806,
+    "url": "https://raw.githubusercontent.com/alchaincyf/nuwa-skill/7fa1f60cfe3cf495e38c93626f239e06ecc2ee8e/scripts/download_subtitles.sh",
+    "modified": false
+  },
+  {
+    "path": "scripts/srt_to_transcript.py",
+    "packagePath": "assets/upstream/nuwa/scripts/srt_to_transcript.py",
+    "sha256": "fe9de1d39243920f1c28fee519faa45c18230c67e41d1c34d4af83cdbc4f6b8b",
+    "bytes": 3115,
+    "url": "https://raw.githubusercontent.com/alchaincyf/nuwa-skill/7fa1f60cfe3cf495e38c93626f239e06ecc2ee8e/scripts/srt_to_transcript.py",
+    "modified": false
+  },
+  {
+    "path": "scripts/merge_research.py",
+    "packagePath": "assets/upstream/nuwa/scripts/merge_research.py",
+    "sha256": "bd371814fb32cf10ab171b0f5d20d5a0ca2e9f83570bdf763729d0ab3187c6a6",
+    "bytes": 5609,
+    "url": "https://raw.githubusercontent.com/alchaincyf/nuwa-skill/7fa1f60cfe3cf495e38c93626f239e06ecc2ee8e/scripts/merge_research.py",
+    "modified": false
+  },
+  {
+    "path": "scripts/quality_check.py",
+    "packagePath": "assets/upstream/nuwa/scripts/quality_check.py",
+    "sha256": "1f34ded1f0d161db82c4ce789088e772f5670ebbdd632f17d90f9896ee4e978e",
+    "bytes": 5677,
+    "url": "https://raw.githubusercontent.com/alchaincyf/nuwa-skill/7fa1f60cfe3cf495e38c93626f239e06ecc2ee8e/scripts/quality_check.py",
+    "modified": false
+  }
+]

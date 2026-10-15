@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "lockedAt": "2026-10-15",
+  "components": [
+    {
+      "id": "nuwa",
+      "repository": "https://github.com/alchaincyf/nuwa-skill",
+      "commit": "7fa1f60cfe3cf495e38c93626f239e06ecc2ee8e",
+      "license": "MIT",
+      "licenseFile": "assets/upstream/nuwa/LICENSE",
+      "delivery": "vendored-original",
+      "filesManifest": "upstream-nuwa-files.json",
+      "sourceModified": false,
+      "packagedFileCount": 13,
+      "entrypointRename": {
+        "upstream": "SKILL.md",
+        "package": "assets/upstream/nuwa/SKILL.upstream.md",
+        "bytesChanged": false
+      }
+    },
+    {
+      "id": "sillytavern",
+      "repository": "https://github.com/SillyTavern/SillyTavern",
+      "commit": "06bde939fb1e9c4c8d8641d810f0a916b5bce127",
+      "license": "AGPL-3.0",
+      "licenseFile": "assets/upstream-licenses/sillytavern/LICENSE",
+      "licenseSha256": "8486a10c4393cee1c25392769ddd3b2d6c242d6ec7928e1414efff7dfb2f07ef",
+      "licenseUrl": "https://raw.githubusercontent.com/SillyTavern/SillyTavern/06bde939fb1e9c4c8d8641d810f0a916b5bce127/LICENSE",
+      "delivery": "reference-only",
+      "sourceModified": false,
+      "runtimeDependency": false
+    },
+    {
+      "id": "openclaw",
+      "repository": "https://github.com/openclaw/openclaw",
+      "commit": "2d784098fcd5bbfa29cf7a76005390827c28a589",
+      "license": "MIT",
+      "licenseFile": "assets/upstream-licenses/openclaw/LICENSE",
+      "licenseSha256": "9efd316ecf1c4c60f6fd5d26433142fff2b6794d7d328e9bc6179b29bf9c82a4",
+      "licenseUrl": "https://raw.githubusercontent.com/openclaw/openclaw/2d784098fcd5bbfa29cf7a76005390827c28a589/LICENSE",
+      "delivery": "reference-only",
+      "sourceModified": false,
+      "runtimeDependency": false
+    }
+  ],
+  "scope": "Nuwa 原版快照与工程适配；SillyTavern/OpenClaw 仅参考，不是本包运行依赖。未声明已执行人物提炼或风格验证。"
+}

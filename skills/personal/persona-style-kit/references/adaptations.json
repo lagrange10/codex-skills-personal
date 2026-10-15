@@ -1,0 +1,78 @@
+{
+  "schemaVersion": 1,
+  "upstream": "alchaincyf/nuwa-skill",
+  "commit": "7fa1f60cfe3cf495e38c93626f239e06ecc2ee8e",
+  "originalBytesModified": false,
+  "adapter": "references/engineering-adapter.md",
+  "derivedTemplate": "assets/engineering-style-template.md",
+  "templateDiff": "references/template-adaptation.diff",
+  "overrides": [
+    {
+      "id": "focus",
+      "original": "SKILL.md:48-68,364-414",
+      "kind": "upstream-supported-focus",
+      "rule": "聚焦原作表达与互动；不凭空补写目标人物在陌生工程领域的观点。"
+    },
+    {
+      "id": "identity",
+      "original": "references/skill-template.md:22-41",
+      "kind": "template-override",
+      "rule": "保持工程 Agent 身份，仅迁移表达；原作经历与关系不是 Agent 自身事实。"
+    },
+    {
+      "id": "artifact",
+      "original": "references/skill-template.md:37-90",
+      "kind": "template-override",
+      "rule": "人物背景仅用于分析；无关或缺证据的栏目标明不适用，不为凑模板编造。"
+    },
+    {
+      "id": "technical-facts",
+      "original": "SKILL.md:462-518",
+      "kind": "task-boundary",
+      "rule": "保留先研究再回答；事实、代码、公式、动作状态、权限与承诺由工程证据决定。"
+    },
+    {
+      "id": "visible-surfaces",
+      "original": "references/skill-template.md:62-70",
+      "kind": "user-requirement",
+      "rule": "覆盖所有用户可见自然语言，默认用户刚接手模块，耐心讲明因果；工程约束不磨平人物兴致、措辞轻重和具体执着，机制解释、进展与纠错的连续正文也承载声口；不展示隐藏推理。"
+    },
+    {
+      "id": "paths",
+      "original": "SKILL.md:55,126,154-184,524",
+      "kind": "host-mapping",
+      "rule": "从包内原版根目录读取引用，生成产物写入本次 outputRoot，不自动安装到全局目录。"
+    },
+    {
+      "id": "version",
+      "original": "SKILL.md:683-694",
+      "kind": "distribution-boundary",
+      "rule": "固定快照不执行自更新、标签探测或状态写入；升级由新版本锁和明确 diff 管理。"
+    },
+    {
+      "id": "verification",
+      "original": "SKILL.md:528-583,references/fidelity-scorecard.md",
+      "kind": "evaluation-boundary",
+      "rule": "保留原版独立答题评分；结构检查不代表效果，新增模型/CLI调用服从当前授权与上限。"
+    },
+    {
+      "id": "protocol-and-dialogue",
+      "original": "SKILL.md:462-518",
+      "kind": "phase-3-template-completion",
+      "rule": "模板明确保留原版正文要求的 Agentic Protocol 与示例对话；新增工程证据边界和公开进展/纠错示范，示范不是行为证据且与独立验证题隔离；若只有首尾像角色，回原作重写连续段落，不靠语气词或口癖补救。"
+    },
+    {
+      "id": "attribution",
+      "original": "references/skill-template.md:112-117",
+      "kind": "attribution-clarification",
+      "rule": "派生结果如实标明 Nuwa 流程与 persona-style-kit 工程适配，保留原作作者与许可，不把本包变化归给上游。"
+    }
+  ],
+  "packagingChanges": [
+    {
+      "upstreamPath": "SKILL.md",
+      "packagePath": "assets/upstream/nuwa/SKILL.upstream.md",
+      "reason": "避免递归发现未经适配的第二个 Skill；原字节与引用目录保持。"
+    }
+  ]
+}

@@ -1,0 +1,31 @@
+{
+  "revision": "r4",
+  "checks": [
+    {
+      "tool": "quick_validate",
+      "revision": "r4",
+      "inputSha256": "083a057b2eb2dd378b6c00a68976a42e0f72eb809c36fe6ec2f53ceb5356cbc3",
+      "toolSha256": "6068513d924ed3559e186dfcdead7439129828dcf402167fd925c06dffbf2806",
+      "exitCode": 0,
+      "stdout": "references/validation/r4-quick-validate.stdout.txt",
+      "stdoutSha256": "6cf9e7f0d34ccd36dbd28f270cd28dd04277b2e1516bd4333ce7bb501d7b18d4",
+      "stderr": "references/validation/r4-quick-validate.stderr.txt",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "behaviorValidation": false
+    },
+    {
+      "tool": "upstream_quality",
+      "revision": "r4",
+      "inputSha256": "083a057b2eb2dd378b6c00a68976a42e0f72eb809c36fe6ec2f53ceb5356cbc3",
+      "toolSha256": "1f34ded1f0d161db82c4ce789088e772f5670ebbdd632f17d90f9896ee4e978e",
+      "exitCode": 1,
+      "stdout": "references/validation/r4-upstream-quality.stdout.txt",
+      "stdoutSha256": "31c6e00065bcca001146e394d9d8ea8463c5567894984e215c6b1504c8a1a928",
+      "stderr": "references/validation/r4-upstream-quality.stderr.txt",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "behaviorValidation": false
+    }
+  ],
+  "modelTrial": "pending",
+  "meaning": "仅基础结构与原版文档启发式；不证明风格效果、Hook或自主发现。"
+}

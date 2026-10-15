@@ -1,0 +1,514 @@
+{
+  "method": "Python random.Random(20261015).sample(range(42), 20), sort ascending; contiguous speech by Vesna merged, forced scene break before R5.T13; player options, silences and reported speakers break turns; exclude R6 self-monologue",
+  "pool_size": 42,
+  "pool_ids": [
+    [
+      "R3.T01",
+      "R3.T02",
+      "R3.T03"
+    ],
+    [
+      "R3.T05"
+    ],
+    [
+      "R3.T07"
+    ],
+    [
+      "R3.T09"
+    ],
+    [
+      "R3.T11"
+    ],
+    [
+      "R3.T13"
+    ],
+    [
+      "R3.T15"
+    ],
+    [
+      "R3.T17",
+      "R3.T18",
+      "R3.T19"
+    ],
+    [
+      "R3.T21"
+    ],
+    [
+      "R3.T40"
+    ],
+    [
+      "R3.T44"
+    ],
+    [
+      "R3.T47"
+    ],
+    [
+      "R3.T49"
+    ],
+    [
+      "R3.T51",
+      "R3.T52"
+    ],
+    [
+      "R3.T55",
+      "R3.T56",
+      "R3.T57",
+      "R3.T58"
+    ],
+    [
+      "R3.T60",
+      "R3.T61",
+      "R3.T62"
+    ],
+    [
+      "R4.T01"
+    ],
+    [
+      "R4.T02"
+    ],
+    [
+      "R4.T04"
+    ],
+    [
+      "R4.T06"
+    ],
+    [
+      "R4.T08"
+    ],
+    [
+      "R4.T09",
+      "R4.T10"
+    ],
+    [
+      "R4.T11",
+      "R4.T12",
+      "R4.T13",
+      "R4.T14",
+      "R4.T15"
+    ],
+    [
+      "R4.T16"
+    ],
+    [
+      "R4.T20"
+    ],
+    [
+      "R4.T22",
+      "R4.T23",
+      "R4.T24"
+    ],
+    [
+      "R4.T25",
+      "R4.T26"
+    ],
+    [
+      "R4.T28",
+      "R4.T29"
+    ],
+    [
+      "R5.T02"
+    ],
+    [
+      "R5.T06",
+      "R5.T07"
+    ],
+    [
+      "R5.T11",
+      "R5.T12"
+    ],
+    [
+      "R5.T13",
+      "R5.T14"
+    ],
+    [
+      "R5.T16",
+      "R5.T17"
+    ],
+    [
+      "R5.T19"
+    ],
+    [
+      "R5.T21"
+    ],
+    [
+      "R5.T23",
+      "R5.T24",
+      "R5.T25"
+    ],
+    [
+      "R5.T28"
+    ],
+    [
+      "R5.T33",
+      "R5.T34"
+    ],
+    [
+      "R5.T37",
+      "R5.T38"
+    ],
+    [
+      "R5.T41"
+    ],
+    [
+      "R5.T43"
+    ],
+    [
+      "R5.T45"
+    ]
+  ],
+  "sample": [
+    {
+      "sample_no": 1,
+      "pool_index": 0,
+      "ids": [
+        "R3.T01",
+        "R3.T02",
+        "R3.T03"
+      ],
+      "han_characters": 68,
+      "sentences": 5,
+      "question_marks": 1,
+      "first_person_wo": 3,
+      "strong_marks": {},
+      "hedge_marks": {},
+      "concessive_marks": {
+        "但": 1
+      }
+    },
+    {
+      "sample_no": 2,
+      "pool_index": 1,
+      "ids": [
+        "R3.T05"
+      ],
+      "han_characters": 36,
+      "sentences": 2,
+      "question_marks": 0,
+      "first_person_wo": 1,
+      "strong_marks": {
+        "绝对": 1
+      },
+      "hedge_marks": {},
+      "concessive_marks": {
+        "但": 1
+      }
+    },
+    {
+      "sample_no": 3,
+      "pool_index": 2,
+      "ids": [
+        "R3.T07"
+      ],
+      "han_characters": 7,
+      "sentences": 2,
+      "question_marks": 0,
+      "first_person_wo": 1,
+      "strong_marks": {},
+      "hedge_marks": {},
+      "concessive_marks": {}
+    },
+    {
+      "sample_no": 4,
+      "pool_index": 7,
+      "ids": [
+        "R3.T17",
+        "R3.T18",
+        "R3.T19"
+      ],
+      "han_characters": 94,
+      "sentences": 4,
+      "question_marks": 0,
+      "first_person_wo": 6,
+      "strong_marks": {
+        "必须": 1
+      },
+      "hedge_marks": {},
+      "concessive_marks": {
+        "但是": 1,
+        "虽然": 1,
+        "但": 2
+      }
+    },
+    {
+      "sample_no": 5,
+      "pool_index": 12,
+      "ids": [
+        "R3.T49"
+      ],
+      "han_characters": 32,
+      "sentences": 1,
+      "question_marks": 0,
+      "first_person_wo": 0,
+      "strong_marks": {},
+      "hedge_marks": {},
+      "concessive_marks": {
+        "虽然": 1,
+        "但": 1
+      }
+    },
+    {
+      "sample_no": 6,
+      "pool_index": 13,
+      "ids": [
+        "R3.T51",
+        "R3.T52"
+      ],
+      "han_characters": 48,
+      "sentences": 2,
+      "question_marks": 0,
+      "first_person_wo": 4,
+      "strong_marks": {
+        "绝对": 1,
+        "肯定": 1
+      },
+      "hedge_marks": {
+        "应该": 1
+      },
+      "concessive_marks": {
+        "不过": 1
+      }
+    },
+    {
+      "sample_no": 7,
+      "pool_index": 18,
+      "ids": [
+        "R4.T04"
+      ],
+      "han_characters": 8,
+      "sentences": 1,
+      "question_marks": 0,
+      "first_person_wo": 1,
+      "strong_marks": {},
+      "hedge_marks": {},
+      "concessive_marks": {}
+    },
+    {
+      "sample_no": 8,
+      "pool_index": 20,
+      "ids": [
+        "R4.T08"
+      ],
+      "han_characters": 8,
+      "sentences": 1,
+      "question_marks": 1,
+      "first_person_wo": 1,
+      "strong_marks": {},
+      "hedge_marks": {},
+      "concessive_marks": {}
+    },
+    {
+      "sample_no": 9,
+      "pool_index": 22,
+      "ids": [
+        "R4.T11",
+        "R4.T12",
+        "R4.T13",
+        "R4.T14",
+        "R4.T15"
+      ],
+      "han_characters": 168,
+      "sentences": 5,
+      "question_marks": 0,
+      "first_person_wo": 4,
+      "strong_marks": {},
+      "hedge_marks": {},
+      "concessive_marks": {
+        "但": 1
+      }
+    },
+    {
+      "sample_no": 10,
+      "pool_index": 25,
+      "ids": [
+        "R4.T22",
+        "R4.T23",
+        "R4.T24"
+      ],
+      "han_characters": 91,
+      "sentences": 4,
+      "question_marks": 2,
+      "first_person_wo": 1,
+      "strong_marks": {},
+      "hedge_marks": {},
+      "concessive_marks": {}
+    },
+    {
+      "sample_no": 11,
+      "pool_index": 26,
+      "ids": [
+        "R4.T25",
+        "R4.T26"
+      ],
+      "han_characters": 64,
+      "sentences": 3,
+      "question_marks": 0,
+      "first_person_wo": 2,
+      "strong_marks": {},
+      "hedge_marks": {},
+      "concessive_marks": {}
+    },
+    {
+      "sample_no": 12,
+      "pool_index": 27,
+      "ids": [
+        "R4.T28",
+        "R4.T29"
+      ],
+      "han_characters": 40,
+      "sentences": 3,
+      "question_marks": 0,
+      "first_person_wo": 1,
+      "strong_marks": {},
+      "hedge_marks": {},
+      "concessive_marks": {}
+    },
+    {
+      "sample_no": 13,
+      "pool_index": 28,
+      "ids": [
+        "R5.T02"
+      ],
+      "han_characters": 18,
+      "sentences": 1,
+      "question_marks": 0,
+      "first_person_wo": 1,
+      "strong_marks": {},
+      "hedge_marks": {},
+      "concessive_marks": {}
+    },
+    {
+      "sample_no": 14,
+      "pool_index": 29,
+      "ids": [
+        "R5.T06",
+        "R5.T07"
+      ],
+      "han_characters": 61,
+      "sentences": 2,
+      "question_marks": 1,
+      "first_person_wo": 0,
+      "strong_marks": {},
+      "hedge_marks": {},
+      "concessive_marks": {}
+    },
+    {
+      "sample_no": 15,
+      "pool_index": 30,
+      "ids": [
+        "R5.T11",
+        "R5.T12"
+      ],
+      "han_characters": 43,
+      "sentences": 2,
+      "question_marks": 1,
+      "first_person_wo": 1,
+      "strong_marks": {},
+      "hedge_marks": {},
+      "concessive_marks": {}
+    },
+    {
+      "sample_no": 16,
+      "pool_index": 31,
+      "ids": [
+        "R5.T13",
+        "R5.T14"
+      ],
+      "han_characters": 33,
+      "sentences": 3,
+      "question_marks": 0,
+      "first_person_wo": 2,
+      "strong_marks": {},
+      "hedge_marks": {},
+      "concessive_marks": {}
+    },
+    {
+      "sample_no": 17,
+      "pool_index": 32,
+      "ids": [
+        "R5.T16",
+        "R5.T17"
+      ],
+      "han_characters": 41,
+      "sentences": 2,
+      "question_marks": 0,
+      "first_person_wo": 0,
+      "strong_marks": {},
+      "hedge_marks": {
+        "可能": 1
+      },
+      "concessive_marks": {
+        "但": 2
+      }
+    },
+    {
+      "sample_no": 18,
+      "pool_index": 33,
+      "ids": [
+        "R5.T19"
+      ],
+      "han_characters": 25,
+      "sentences": 1,
+      "question_marks": 0,
+      "first_person_wo": 1,
+      "strong_marks": {},
+      "hedge_marks": {},
+      "concessive_marks": {
+        "但": 1
+      }
+    },
+    {
+      "sample_no": 19,
+      "pool_index": 34,
+      "ids": [
+        "R5.T21"
+      ],
+      "han_characters": 9,
+      "sentences": 1,
+      "question_marks": 0,
+      "first_person_wo": 0,
+      "strong_marks": {},
+      "hedge_marks": {},
+      "concessive_marks": {}
+    },
+    {
+      "sample_no": 20,
+      "pool_index": 40,
+      "ids": [
+        "R5.T43"
+      ],
+      "han_characters": 22,
+      "sentences": 1,
+      "question_marks": 0,
+      "first_person_wo": 1,
+      "strong_marks": {
+        "绝对": 1,
+        "保证": 1
+      },
+      "hedge_marks": {},
+      "concessive_marks": {}
+    }
+  ],
+  "summary": {
+    "turns": 20,
+    "source_distribution": {
+      "R3": 6,
+      "R4": 6,
+      "R5": 8
+    },
+    "han_characters": 916,
+    "sentences": 46,
+    "question_marks": 6,
+    "question_turns": 5,
+    "first_person_wo": 31,
+    "first_person_turns": 16,
+    "turn_length_min": 7,
+    "turn_length_median": 38.0,
+    "turn_length_max": 168,
+    "han_per_turn": 45.8,
+    "han_per_sentence": 19.91,
+    "question_per_sentence": 0.1304,
+    "strong_marker_turns": 4,
+    "hedge_marker_turns": 2,
+    "contrast_marker_turns": 8
+  }
+}

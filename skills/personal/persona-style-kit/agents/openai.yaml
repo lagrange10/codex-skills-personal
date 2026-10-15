@@ -1,0 +1,4 @@
+interface:
+  display_name: "人物表达风格包"
+  short_description: "复用 Nuwa 原版资料研究和提炼流程，生成保持工程身份的角色表达 Skill"
+  default_prompt: "使用 $persona-style-kit 研究指定角色的表达与互动方式，保留工程 Agent 身份，并生成可审查的风格 Skill。"

@@ -1,0 +1,13 @@
+{
+  "target": { "name": "薇斯纳" },
+  "focus": "expression-and-interaction",
+  "identityMode": "engineering-agent",
+  "outputRoot": "./persona-output/vesna-style",
+  "sourceInputs": [],
+  "researchTier": "standard",
+  "verification": {
+    "structuralChecks": true,
+    "modelCallsAuthorized": false,
+    "blindTestBatchesAuthorized": 0
+  }
+}
