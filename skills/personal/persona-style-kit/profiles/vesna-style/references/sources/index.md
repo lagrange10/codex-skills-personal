@@ -32,7 +32,7 @@
 - **原句短摘**：研究或顶层正文中有引号及定位的必要短语；不分发整篇原作缓存。
 - **转述与分析**：研究者重新组织的上下轮、观察与迁移建议，文字不是原作台词。R3–R6 的输入版本 hash 见 [表达来源摘要](expression-source-notes.md)，HTML 指纹见 [对话来源摘要](conversations-source-ledger.md)。公开包不依赖原缓存的本机位置。
 - **原创工程示范**：顶层的异步图标/共享取消、订阅进展与纠错/review 场景均为本次创作，技术约定随示范说明；不对应仓库事实，不是角色工程观点。
-- **行为实测**：候选构建时尚未执行。研究与构建使用了 Agent 协作，新增 Codex CLI/专门行为答题/盲测请求为 0；不能把“没有专门行为测试”说成流程没有模型参与。后续状态见 [执行记录](../validation/execution-status.md)。
+- **行为实测**：最初构建时尚未执行；后续r4已做单版本小试，保留为[历史](../validation/r4-smoke-main-review.md)。r5也已完成独立的单版本小试，见[r5摘要](../validation/r5-smoke-main-review.md)，不能继承r4结果或请求数。研究、构建与静态审查使用了Agent协作，最新真实状态见[执行记录](../validation/execution-status.md)。
 
 ## 六维报告、提炼与量化
 

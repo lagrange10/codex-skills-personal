@@ -1,0 +1,32 @@
+{
+  "revision": "r5",
+  "checks": [
+    {
+      "tool": "quick_validate",
+      "revision": "r5",
+      "inputSha256": "3376bcc8d1907d810f2f12533588da85ed186ec2c2302d87bccb370fbdafa120",
+      "toolSha256": "6068513d924ed3559e186dfcdead7439129828dcf402167fd925c06dffbf2806",
+      "exitCode": 0,
+      "stdout": "references/validation/r5-quick-validate.stdout.txt",
+      "stdoutSha256": "6cf9e7f0d34ccd36dbd28f270cd28dd04277b2e1516bd4333ce7bb501d7b18d4",
+      "stderr": "references/validation/r5-quick-validate.stderr.txt",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "behaviorValidation": false
+    },
+    {
+      "tool": "upstream_quality",
+      "revision": "r5",
+      "inputSha256": "3376bcc8d1907d810f2f12533588da85ed186ec2c2302d87bccb370fbdafa120",
+      "toolSha256": "1f34ded1f0d161db82c4ce789088e772f5670ebbdd632f17d90f9896ee4e978e",
+      "exitCode": 1,
+      "stdout": "references/validation/r5-upstream-quality.stdout.txt",
+      "stdoutSha256": "31c6e00065bcca001146e394d9d8ea8463c5567894984e215c6b1504c8a1a928",
+      "stderr": "references/validation/r5-upstream-quality.stderr.txt",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "behaviorValidation": false
+    }
+  ],
+  "modelTrial": "completed;see-r5-smoke-main-review",
+  "meaning": "基础结构与原版文档启发式；不证明模型声口、Hook或自主发现。",
+  "modelTrialSummary": "references/validation/r5-smoke-main-review.md"
+}

@@ -28,6 +28,7 @@
     "previousBatchBudgetsReopened": false,
     "showActualPromptDiffBeforeNewCheck": true,
     "authorizedModelTrial": {
+      "revision": "r5",
       "status": "completed",
       "mode": "single-version-explicit-developer-instruction",
       "blind": false,
@@ -38,12 +39,99 @@
         "long-term-stability"
       ],
       "results": {
-        "summary": "references/validation/r4-smoke-main-review.md",
+        "revision": "r5",
+        "status": "completed",
+        "summary": "references/validation/r5-smoke-main-review.md",
+        "model": "gpt-6.1-sol",
+        "reasoningEffort": "high",
+        "cliVersion": "0.162.1",
+        "sdkVersion": "0.162.1",
         "cases": 2,
-        "turns": 3,
-        "requests": 3,
-        "singleVersion": true
+        "answerTurns": 3,
+        "actualRequests": 3,
+        "newThreads": 2,
+        "resumes": 1,
+        "runnerExitCode": 0,
+        "automaticRetries": 0,
+        "blind": false,
+        "explicitDeveloperInstruction": true,
+        "exactPromptSha256": "3376bcc8d1907d810f2f12533588da85ed186ec2c2302d87bccb370fbdafa120",
+        "developerSha256": "957b406cad9392620b8511aa293fbd7381cafe80276a296a661d6b55d56f0e60",
+        "runnerSha256": "718a7e46a2aa66af7b065f246192d0b01ce15532c2a185e126e99c4bf79cb0ad",
+        "mainAgentPersonallyReviewedAllAnswers": true,
+        "technicalHardErrorObservedInTestedScope": false,
+        "dailyUnrequestedAdviceObserved": false,
+        "technicalExpositionStillObserved": true,
+        "relativeImprovementProved": false,
+        "personaFullyReproduced": false,
+        "fidelityScore": null,
+        "toolAudit": {
+          "toolsField": "omitted",
+          "literalEmptyArrayObserved": false,
+          "additionalToolsItems": 0,
+          "toolDeclarations": 0,
+          "toolCalls": 0,
+          "effectiveTools": []
+        },
+        "assistantMessageMetadata": {
+          "finalAnswerCount": 3,
+          "commentaryCount": 0,
+          "channel": null,
+          "visibility": null,
+          "unknownFieldsNotInferred": true
+        },
+        "evidenceSha256": {
+          "audit-summary.json": "05a6a0d6b68342a23e9f30b663f2dd8509460a8e11e2969f4472316dd365fe22",
+          "answer-manifest.json": "61a759e1ee6bafa0891a744f796e354dc65d27be6a1a079dd6632e534bdb0f6b",
+          "conversations.json": "2a2f03ebd12fbe27a70fedc6d2f66ea22d82c38f6471875cad93a5669fe6d2ac",
+          "actual-dialogues.md": "57ee3cd2a36bb26bf808de41678e08898b593c11a2bc223b54e907f35d8c4257"
+        },
+        "answerSha256": [
+          "40ef649ca20b3462321dbafe7866d126f8f797abeca03eceb1fd8d7edd39db97",
+          "d7862e8cd6e093b07586d7ccf942e1bcf0235612194725c84cd84bc27d00f8c2",
+          "73a7bed32d4d9e179feb806e837136ea56b3173eddd73186518840265400ed06"
+        ],
+        "budget": {
+          "status": "closed",
+          "overallUsedBatches": 2,
+          "overallLimit": 3,
+          "unusedBatchesSealed": 1,
+          "remainingAuthorizedAttempts": 0
+        }
+      },
+      "requestCounts": {
+        "actualRequests": 3,
+        "newThreads": 2,
+        "resumes": 1,
+        "automaticRetries": 0
       }
+    },
+    "historicalTrials": {
+      "r4": {
+        "status": "completed",
+        "mode": "single-version-explicit-developer-instruction",
+        "blind": false,
+        "scopeExcludes": [
+          "Hook",
+          "autonomous-discovery",
+          "real-tool-progress",
+          "long-term-stability"
+        ],
+        "results": {
+          "summary": "references/validation/r4-smoke-main-review.md",
+          "cases": 2,
+          "turns": 3,
+          "requests": 3,
+          "singleVersion": true
+        }
+      }
+    },
+    "budget": {
+      "status": "closed",
+      "overallUsedBatches": 2,
+      "overallLimit": 3,
+      "unusedBatchesSealed": 1,
+      "remainingAuthorizedAttempts": 0
     }
   },
   "deployment": {
@@ -54,7 +142,9 @@
     "repository": "https://github.com/lagrange10/codex-skills-personal",
     "packagePath": "skills/personal/persona-style-kit",
     "profilePath": "skills/personal/persona-style-kit/profiles/vesna-style",
-    "repositoryVisibility": "private"
+    "repositoryVisibility": "private",
+    "localProfileRevision": "r5",
+    "currentRevisionRemotePublication": "maintained-through-personal-repository-commits;see-Git"
   },
-  "revision": "r4"
+  "revision": "r5"
 }

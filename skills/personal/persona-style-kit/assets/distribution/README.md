@@ -22,7 +22,7 @@ skills/personal/persona-style-kit
 
 Nuwa 固定于 commit `7fa1f60cfe3cf495e38c93626f239e06ecc2ee8e`，原件、许可证和逐文件 hash 随包保留；工程适配单独记录。[上游版本锁](../../upstream.lock.json)、[适配 diff](../../references/template-adaptation.diff) 与 [人物来源索引](../../profiles/vesna-style/references/sources/index.md) 可分别核对。
 
-人物包仍是表达候选。r4 的结构检查、静态 review、原创示范与真实小试分别记账；本次目录合并没有重跑或改变 r4 行为试验结论。具体状态见人物 README 和验证记录。SillyTavern、OpenClaw 是研究参考，未接入运行。本包不训练模型权重，也不要求更换聊天入口。
+人物包仍是表达候选。当前正文与验证见 [人物 README](../../profiles/vesna-style/README.md)，r4 历史保留，各版独立记录。SillyTavern、OpenClaw 是研究参考，未接入运行。本包不训练模型权重，也不要求更换聊天入口。
 
 ## 维护
 
