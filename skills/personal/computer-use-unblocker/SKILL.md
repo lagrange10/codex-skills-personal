@@ -1,6 +1,6 @@
 ---
 name: computer-use-unblocker
-description: Use proactively at the first sign of any Codex Computer Use issue, without waiting for the user to request this skill.
+description: "用于诊断 Codex Computer Use、浏览器扩展桥接或 Windows 桌面控制故障；Windows 使用 Clash/Mihomo 且浏览器已发现但标签 RPC 超时时，可按需进入 TUN 排查分支。普通浏览器和无关 Clash 网络问题不触发。"
 ---
 
 # Computer Use Unblocker
@@ -45,6 +45,19 @@ Computer Use 首次出现任何异常就调用本技能，无需用户提醒，�
 
 不要再使用 native-pipe 临时桥接来掩盖 trusted-service 注册问题；失败时保留具体错误并回到 runtime 配置检查。
 
+## Windows 本地 Clash/Mihomo 代理下的浏览器超时（按需）
+
+仅在 Windows 上使用 Clash/Mihomo 本地代理，Edge/Chrome 扩展可被发现、只读 Native Host 与扩展检查通过，但标签读取或新建仍超时、返回 nodeRepl.fetch request failed 时，按需使用此分支；普通 Clash 网络故障不触发。
+
+1. 分别记录浏览器发现、标签枚举、标签 RPC 和网页导航的结果，并只读记录系统代理、进程可见的代理环境变量、TUN 与 Service Mode 初始状态。扩展静态检查通过不代表实时 RPC 可用。
+2. 如果 TUN 关闭，先说明它会改变系统级流量路由并影响所有应用；取得明确授权后，才通过当前 Clash 客户端自带界面短暂启用对照。若需安装 Service Mode，另行说明它会新增持久的高权限后台服务，并取得单独明确授权。不要照搬其他 Clash 分支的菜单路径。
+3. TUN 开启后只做一次端到端复测：重新读取 Edge 清单、读取一个 Edge 标签，并在用户授权的情况下新建 https://example.com 标签，确认浏览器身份、URL、标题和页面内容。记录操作前后状态。
+4. 如果启用后恢复，只报告本次设置与恢复同时发生，不能据此断言具体根因。只获准测试时，恢复原始 TUN 状态；用户明确要求保持开启时才保留。若 TUN 原本已开或复测仍失败，停止反复切换，继续检查应用会话路由和日志。
+5. 不要仅因标签超时重装健康的 Edge 扩展或安装 Chrome；不要擅自写入系统/用户代理变量、改注册表或补丁化应用 runtime。GitHub issue 中既有 TUN 后恢复的报告，也有 TUN 已开启仍失败的案例。
+
+本设备 2026-10-23 的已验证结果：扩展和 Native Host 静态诊断通过，但 Edge 标签 RPC 超时；经用户授权启用 Service Mode 与 TUN 后，标签读取、页面导航和 example.com 新标签均成功。该结果只证明 Edge 浏览器通道在本次设置后恢复，不证明 Windows 原生桌面控制也已恢复。
+
+参考：[openai/codex #44364](https://github.com/openai/codex/issues/44364) 报告在另一种 Windows 代理配置下启用 TUN 后恢复；[openai/codex #44500](https://github.com/openai/codex/issues/44500) 报告 TUN 已开仍失败；[openai/codex #50675](https://github.com/openai/codex/issues/50675) 报告 Edge 可发现但标签 RPC 超时。以上均为用户 issue，不能单独证明本机根因。Clash 的 Service Mode 操作应参考当前客户端版本；[Clash Verge Rev FAQ](https://rev-clashverge.org/en/faq/) 仅适用于对应分支。
 ## 安全边界
 
 - 只修复 Codex 用户插件缓存和 Computer Use runtime。整理本技能时，只允许移除已合并且经校验的用户技能重复副本；不得删除插件缓存或 runtime 文件。
