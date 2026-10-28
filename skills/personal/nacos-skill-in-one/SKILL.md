@@ -1,6 +1,6 @@
 ---
 name: nacos-skill-in-one
-description: "Use to bootstrap, configure, rename, upload, and sync a personal Codex Skill repository on GitHub or another Git remote. The agent guides first-time setup, probes reachability, and offers an offline path when the remote is unavailable."
+description: "管理个人 Skill 仓库及跨 Agent 迁移：在 Codex、Claude Code 等支持 SKILL.md 的 Agent 间接入本地 Skill，并处理发现路径、同名冲突与验证；也支持 Git 仓库的初始化、纳管、发布和跨机器同步。"
 ---
 
 # GitHub Skill Sync Workflow
@@ -33,6 +33,7 @@ Use an explicit mode when the user provides one:
 | `adopt <skill>` | 将本机现有的本地 Skill 纳入仓库治理，迁入唯一信源、建立 Junction，并默认提交推送到 GitHub。 |
 | `sync` | 执行接入方流程：拉取 GitHub、建立 Junction 并校验本地。 |
 | `rename <old> <new>` | 在仓库和本机发现目录同时迁移 Skill 目录；旧 Junction 移到可恢复备份目录。 |
+| `migrate-agent` | 在同一台机器的 Agent 之间接入 Skill；默认预览，确认无冲突后建立发现入口，不上传 Git。 |
 
 典型调用：`$nacos-skill-in-one upload`、`$nacos-skill-in-one adopt <skill>`、`$nacos-skill-in-one sync`、`$nacos-skill-in-one rename <old> <new>`。
 
@@ -42,12 +43,31 @@ Use an explicit mode when the user provides one:
 - 出现“纳入治理、加入仓库、接管本地 Skill、登记 Skill”等意图，选择 `adopt <skill>`。
 - 出现“同步、拉取、更新、接入本机、从仓库恢复”等意图，选择 `sync`。
 - 出现“改名、重命名目录、迁移 Skill 入口”等意图，选择 `rename`，并自动完成仓库目录与本机 Junction 迁移。
+- 出现“把 Skill 从一个 Agent 复制、迁移或接入另一个 Agent”等意图，选择 `migrate-agent`；实际 Agent 支持的发现目录和运行环境以当前文档与现场为准。
 - 只有“修改 Skill”但没有发布或接入意图时，不执行外部变更；先询问用户要上传还是仅保留本地修改。
 - 语境同时包含上传和接入两个方向时，按“先上传、再接入”的顺序执行，并在上传完成后重新确认接入目标。
 
 显式参数优先于语境推断；参数与用户明确意图冲突时停止并说明冲突。
 
-任何会改变仓库 Skill 集合或本机发现入口的流程，都必须自动维护 `skill-links.json`；`upload`、`adopt`、`rename` 和 `sync` 在结束前都要重新检查清单，不能只修改 Skill 文件而留下过期登记。
+任何会改变仓库 Skill 集合或 Codex 受管发现入口的流程，都必须自动维护 `skill-links.json`；`upload`、`adopt`、`rename` 和 `sync` 在结束前都要重新检查清单，不能只修改 Skill 文件而留下过期登记。其他 Agent 的本机入口不属于该清单的现有范围。
+
+## 跨 Agent 接入：migrate-agent
+
+此模式只为目标 Agent 建立本机发现入口，保留原 Skill 及其配套文件作为唯一信源；它不执行 `git pull`、上传、adopt、删除或覆盖，也不改变 `skill-links.json` 的 Codex 治理语义。
+
+1. 根据用户指定的源 Agent、目标 Agent 和工作区确定范围。核对目标 Agent 当前文档支持的发现位置、名称、frontmatter 和符号链接行为；区分个人、项目和插件 Skill。插件或运行时绑定的 Skill 仅在目标 Agent 的对应能力已确认可用时接入，不能把 Codex 私有工具当成 Claude Code 能力。
+2. 先枚举实际源文件并识别同名 Skill。项目 Skill 接入项目范围，个人 Skill 接入目标用户的个人范围；不要把公司项目 Skill 上传到个人仓库，也不要将项目专用 Skill 默默变成全局 Skill。对于 Windows，优先目录 Junction 指向原始 Skill，确保 `scripts/`、`references/` 等配套文件仍可访问。
+3. 使用本 Skill 的 `scripts/migrate-agent-skills.py`；先不带 `--apply` 预览，再按目标实际范围执行。`--source` 可重复；`--max-depth` 控制分组目录搜索深度；`--exclude` 可跳过同名冲突。脚本按 frontmatter 的 `name` 建立扁平入口，多个不同来源同名、目标已有不同内容时只报告冲突，不修改现有文件。完成后再次执行以检查幂等性。
+
+```powershell
+python -X utf8 <skill-dir>/scripts/migrate-agent-skills.py --source <source-skill-root> --destination <target-skill-root> --max-depth 3
+python -X utf8 <skill-dir>/scripts/migrate-agent-skills.py --source <source-skill-root> --destination <target-skill-root> --max-depth 3 --apply
+```
+
+4. 检查每个入口的目标、`SKILL.md`、配套文件和跨 Skill 的相对引用；脚本的 `warnings` 列出在源目录有效、从入口路径直接访问无效的 Markdown 引用。让目标 Agent 先解析 Junction 的真实目标，再基于真实目录读取这些引用，并实际验证；不要仅凭添加说明就声称引用已可用。Claude Code 中个人同名 Skill 优先于项目 Skill，冲突必须明确处理，不能误报为已接入。按目标 Agent 文档重启或新建会话，核对该 Agent 的实际发现结果和至少一个涉及配套文件的 Skill。链接创建成功本身不代表目标 Agent 已加载，也不代表另一个 Agent 的工具、授权、Hook 或插件已迁移。
+5. 记录来源、目标、已接入数量、同名冲突、无法兼容的工具以及验证结果。发现依赖绝对路径或 Agent 专属工具的 Skill，保留原文并报告限制；仅在用户授权修改该 Skill 时进行适配。
+
+参考：[Claude Code Skill 发现范围与符号链接](https://code.claude.com/docs/en/skills)、[Codex Skills](https://developers.openai.com/codex/skills/)。
 
 ## 纳入治理：adopt
 
