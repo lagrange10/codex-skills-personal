@@ -14,13 +14,15 @@ description: "管理个人 Skill 仓库及跨 Agent 迁移：在 Codex、Claude 
 - Local Codex discovery: `paths.codexSkillsRoot/personal` in the config
 - Link contract: `<repo>/skill-links.json`
 
-仓库中的个人 Skill 是唯一信源。不要在本机发现目录维护第二份可编辑副本；优先使用 Junction 指向仓库文件。
+每个 Skill 只有一个确定的可编辑源目录；同一台机器上的 Codex、Claude Code 等所有发现入口直接链接到该真实源目录，不从一个 Agent 的发现入口串接到另一个入口，也不复制 Skill 内容。已纳管的个人 Skill 以本机 `paths.sourceRoot` 中的仓库目录为源；项目 Skill 和未纳管的本地 Skill 保留各自明确选定的原始源，不擅自纳入个人仓库。
+
+跨机器时 Git 远端是版本权威，每台机器需要自己的仓库工作树；Git 通过 push/pull 传播版本，不能把不同电脑上的工作树描述为同一个物理文件或实时共享。本机所有 Agent 仍链接到本机仓库中的同一个源；如要求多机实时共享同一物理文件，必须另行使用受支持的共享存储及链接或挂载机制。
 
 ## Link contract
 
 仓库根目录的 `skill-links.json` 是事实来源清单：仓库 `skills/personal/` 下的每个 Skill 默认必须映射为本机发现目录下的 Junction。未进入仓库的本地 Skill 必须显式列入 `localOnlySkills`，否则视为未治理状态。
 
-同步脚本默认建立 Junction；只有明确需要临时副本时才传入 `-Copy`。
+接入只允许目录链接：Windows 本地目录使用 Junction，其他平台使用受支持的目录符号链接；禁止将 Skill 复制到 Agent 发现目录，禁止使用旧脚本的 `-Copy` 参数。普通目录、同名不同源和错误链接均作为冲突报告，未经用户明确批准不得覆盖或移除。
 
 ## Mode parameters
 
@@ -56,12 +58,12 @@ Use an explicit mode when the user provides one:
 此模式只为目标 Agent 建立本机发现入口，保留原 Skill 及其配套文件作为唯一信源；它不执行 `git pull`、上传、adopt、删除或覆盖，也不改变 `skill-links.json` 的 Codex 治理语义。
 
 1. 根据用户指定的源 Agent、目标 Agent 和工作区确定范围。核对目标 Agent 当前文档支持的发现位置、名称、frontmatter 和符号链接行为；区分个人、项目和插件 Skill。插件或运行时绑定的 Skill 仅在目标 Agent 的对应能力已确认可用时接入，不能把 Codex 私有工具当成 Claude Code 能力。
-2. 先枚举实际源文件并识别同名 Skill。项目 Skill 接入项目范围，个人 Skill 接入目标用户的个人范围；不要把公司项目 Skill 上传到个人仓库，也不要将项目专用 Skill 默默变成全局 Skill。对于 Windows，优先目录 Junction 指向原始 Skill，确保 `scripts/`、`references/` 等配套文件仍可访问。
-3. 使用本 Skill 的 `scripts/migrate-agent-skills.py`；先不带 `--apply` 预览，再按目标实际范围执行。`--source` 可重复；`--max-depth` 控制分组目录搜索深度；`--exclude` 可跳过同名冲突。脚本按 frontmatter 的 `name` 建立扁平入口，多个不同来源同名、目标已有不同内容时只报告冲突，不修改现有文件。完成后再次执行以检查幂等性。
+2. 先确定并核验唯一真实源，再枚举实际源文件并识别同名 Skill。已纳管个人 Skill 必须选择本机仓库的 `paths.sourceRoot`，不得选择其他 Agent 的发现目录作为权威源；未纳管 Skill 如需跨机器发布，先经授权执行 `adopt`，只做本机接入时可使用已确认的原始源。项目 Skill 接入项目范围，个人 Skill 接入目标用户的个人范围；不要把公司项目 Skill 上传到个人仓库，也不要将项目专用 Skill 默默变成全局 Skill。对于 Windows，使用目录 Junction 直接指向原始 Skill，确保 `scripts/`、`references/` 等配套文件仍可访问。
+3. 使用本 Skill 的 `scripts/migrate-agent-skills.py`；先不带 `--apply` 预览，再按目标实际范围执行。`--source` 可重复，`--canonical-root` 必须明确列出允许的真实源根目录且可重复；源目录解析后不在这些根目录内的 Skill 作为冲突报告，不创建链接。`--max-depth` 控制分组目录搜索深度；`--exclude` 可跳过同名冲突。脚本按 frontmatter 的 `name` 建立扁平入口，多个不同来源同名、目标已有不同内容时只报告冲突，不修改现有文件。完成后再次执行以检查幂等性。
 
 ```powershell
-python -X utf8 <skill-dir>/scripts/migrate-agent-skills.py --source <source-skill-root> --destination <target-skill-root> --max-depth 3
-python -X utf8 <skill-dir>/scripts/migrate-agent-skills.py --source <source-skill-root> --destination <target-skill-root> --max-depth 3 --apply
+python -X utf8 <skill-dir>/scripts/migrate-agent-skills.py --source <source-skill-root> --canonical-root <canonical-source-root> --destination <target-skill-root> --max-depth 3
+python -X utf8 <skill-dir>/scripts/migrate-agent-skills.py --source <source-skill-root> --canonical-root <canonical-source-root> --destination <target-skill-root> --max-depth 3 --apply
 ```
 
 4. 检查每个入口的目标、`SKILL.md`、配套文件和跨 Skill 的相对引用；脚本的 `warnings` 列出在源目录有效、从入口路径直接访问无效的 Markdown 引用。让目标 Agent 先解析 Junction 的真实目标，再基于真实目录读取这些引用，并实际验证；不要仅凭添加说明就声称引用已可用。Claude Code 中个人同名 Skill 优先于项目 Skill，冲突必须明确处理，不能误报为已接入。按目标 Agent 文档重启或新建会话，核对该 Agent 的实际发现结果和至少一个涉及配套文件的 Skill。链接创建成功本身不代表目标 Agent 已加载，也不代表另一个 Agent 的工具、授权、Hook 或插件已迁移。
@@ -77,7 +79,7 @@ python -X utf8 <skill-dir>/scripts/migrate-agent-skills.py --source <source-skil
 2. 如果目标已经位于 `<paths.sourceRoot>\<skill>`，先校验它已经是仓库信源；如果发现目录已是指向该路径的 Junction，报告“已纳入治理”并停止，不重复迁移。
 3. 读取目标目录的 `SKILL.md` 并运行 `quick_validate.py`。缺少 `SKILL.md`、frontmatter 无效或目录不符合 Skill 结构时停止，不把不完整目录纳入治理。
 4. 检查仓库工作区和目标路径。仓库中已存在同名 Skill 时停止，不覆盖现有信源；发现其他未提交改动时保留它们，只对本次目标建立明确的变更清单。
-5. 将本地 Skill 内容写入 `<paths.sourceRoot>\<skill>`，逐文件校验内容与原目录一致。原发现目录不得继续作为第二份可编辑信源。
+5. 一次性将本地 Skill 迁入 `<paths.sourceRoot>\<skill>`，逐文件校验内容与原目录一致。迁入后仓库目录是唯一可编辑信源；备份仅用于恢复，不得作为 Agent 发现入口或日常编辑源。
 6. 将原发现目录或原 Junction 移到 `<paths.backupRoot>\<skill>-<timestamp>` 作为可恢复备份；不得删除原目录，也不得删除 Junction 指向的外部目标。跨卷移动时先复制并校验，再保留原位置的可恢复备份。
 7. 在 `<paths.codexSkillsRoot>\personal\<skill>` 创建指向仓库源目录的 Junction，并用 `validate-skill-links.ps1` 验证目标、链接类型和内容。
 8. 从 `skill-links.json.localOnlySkills` 移除该 Skill（如果存在），再执行 `reconcile`；保留其他真实存在的 `localOnlySkills`，不得为了纳入一个 Skill 改写无关条目。
@@ -217,11 +219,14 @@ Git 配置、Git 上传和 `gh` 均不可用时，记录各自失败原因，最
 接入方负责把已发布版本接入本机：
 
 1. 在本机仓库执行 `git pull --ff-only`；出现本地冲突时停止，不覆盖本地改动。
-2. 运行同步脚本，默认建立或刷新本地 Junction：
+2. 使用本 Skill 的链接工具预览并创建 Codex 入口；其他 Agent 分别使用各自的发现目录重复执行，所有入口都直接指向本机仓库中的源目录。`<sourceRoot>` 使用本机配置的 `paths.sourceRoot`，不使用另一个 Agent 的发现目录作为源：
 
 ```powershell
-<repo>\scripts\update-personal-skills.ps1
+python -X utf8 <skill-dir>/scripts/migrate-agent-skills.py --source <sourceRoot> --canonical-root <sourceRoot> --destination <codexSkillsRoot>/personal --max-depth 1
+python -X utf8 <skill-dir>/scripts/migrate-agent-skills.py --source <sourceRoot> --canonical-root <sourceRoot> --destination <codexSkillsRoot>/personal --max-depth 1 --apply
 ```
+
+发现冲突时保留现有内容并报告；不得使用旧同步脚本的 `-Copy` 或自动替换已有入口。新建链接后重新预览并检查目标。
 
 3. 运行严格校验，确认所有受管 Skill 均指向仓库：
 
@@ -231,7 +236,7 @@ Git 配置、Git 上传和 `gh` 均不可用时，记录各自失败原因，最
 
 4. 读取目标 `SKILL.md` 的实际内容，并记录接入的提交号。
 
-上传方改变 GitHub 内容，接入方只拉取和验证；接入方不得直接编辑发现目录。
+上传方改变 GitHub 内容，接入方拉取版本并建立链接；编辑时应打开链接解析后的唯一源目录，不能创建或维护发现目录的独立副本。
 
 ## Company adapter
 

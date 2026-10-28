@@ -56,24 +56,30 @@ def make_junction(destination, source):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--source", action="append", required=True, help="Skill source root; repeat for multiple roots")
+    p.add_argument("--canonical-root", action="append", required=True, help="Authorized canonical source root; repeat for multiple roots")
     p.add_argument("--destination", required=True, help="Agent discovery directory")
     p.add_argument("--max-depth", type=int, default=3)
     p.add_argument("--exclude", action="append", default=[], help="Skip a skill name; repeat as needed")
     p.add_argument("--apply", action="store_true", help="Create missing links; existing paths are never changed")
     args = p.parse_args()
     target = Path(args.destination).expanduser().resolve()
+    canonical_roots = [Path(root).expanduser().resolve(strict=True) for root in args.canonical_root]
     candidates = {}
+    rejected = []
     for source in args.source:
         root = Path(source).expanduser().resolve(strict=True)
-        if target == root or root in target.parents:
+        if target == root or root in target.parents or any(target == canonical or canonical in target.parents for canonical in canonical_roots):
             p.error("destination must not be inside a source root")
         for name, path in discover(root, args.max_depth):
+            if not any(path == canonical or canonical in path.parents for canonical in canonical_roots):
+                rejected.append({"name": name, "source": str(path), "reason": "outside canonical roots"})
+                continue
             candidates.setdefault(name, set()).add(path)
-    report = {"linked": [], "unchanged": [], "conflicts": [], "warnings": [], "errors": []}
+    report = {"linked": [], "unchanged": [], "conflicts": rejected, "warnings": [], "errors": []}
     if args.apply:
         target.mkdir(parents=True, exist_ok=True)
     for name, paths in sorted(candidates.items()):
-        if name in args.exclude:
+        if name in args.exclude or any(item["name"] == name for item in rejected):
             continue
         dest = target / name
         if len(paths) != 1:
