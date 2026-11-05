@@ -1,0 +1,4 @@
+interface:
+  display_name: "Ecommerce Brand Comparison"
+  short_description: "Compare product brands by region, pricing, reviews, and ratings"
+  default_prompt: "Use $compare-ecommerce-brands to compare these product brands across domestic and overseas e-commerce platforms."
