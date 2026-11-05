@@ -5,12 +5,8 @@
   "linkType": "junction",
   "localOnlySkills": [
     "bbk-route",
-    "desktop-observation",
-    "grill-me",
     "grilling",
-    "hatch-pet",
-    "karpathy-guidelines",
-    "self-compound"
+    "karpathy-guidelines"
   ],
   "legacyPaths": [
     "%USERPROFILE%/.codex/skills/work/personal-computer-control-guide",
