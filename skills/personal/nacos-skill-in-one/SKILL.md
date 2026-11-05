@@ -1,6 +1,6 @@
 ---
 name: nacos-skill-in-one
-description: "管理个人 Skill 仓库及跨 Agent 迁移：在 Codex、Claude Code 等支持 SKILL.md 的 Agent 间接入本地 Skill，并处理发现路径、同名冲突与验证；也支持 Git 仓库的初始化、纳管、发布和跨机器同步。"
+description: "管理个人 Skill 仓库及跨 Agent 迁移：在 Codex、Claude Code 等支持 SKILL.md 的 Agent 间接入本地 Skill，并处理发现路径、同名冲突与验证；也支持 Git 仓库的初始化、纳管、发布和跨机器同步，以及备份后删除纳管 Skill 并同步生效。"
 ---
 
 # GitHub Skill Sync Workflow
@@ -35,9 +35,10 @@ Use an explicit mode when the user provides one:
 | `adopt <skill>` | 将本机现有的本地 Skill 纳入仓库治理，迁入唯一信源、建立 Junction，并默认提交推送到 GitHub。 |
 | `sync` | 执行接入方流程：拉取 GitHub、建立 Junction 并校验本地。 |
 | `rename <old> <new>` | 在仓库和本机发现目录同时迁移 Skill 目录；旧 Junction 移到可恢复备份目录。 |
+| `delete <skill>` | 备份后删除纳管 Skill：移除各 Agent 的本机发现入口、删除仓库源目录、同步清单并提交推送。 |
 | `migrate-agent` | 在同一台机器的 Agent 之间接入 Skill；默认预览，确认无冲突后建立发现入口，不上传 Git。 |
 
-典型调用：`$nacos-skill-in-one upload`、`$nacos-skill-in-one adopt <skill>`、`$nacos-skill-in-one sync`、`$nacos-skill-in-one rename <old> <new>`。
+典型调用：`$nacos-skill-in-one upload`、`$nacos-skill-in-one adopt <skill>`、`$nacos-skill-in-one sync`、`$nacos-skill-in-one rename <old> <new>`、`$nacos-skill-in-one delete <skill>`。
 
 未提供参数时按语境选择：
 
@@ -45,13 +46,14 @@ Use an explicit mode when the user provides one:
 - 出现“纳入治理、加入仓库、接管本地 Skill、登记 Skill”等意图，选择 `adopt <skill>`。
 - 出现“同步、拉取、更新、接入本机、从仓库恢复”等意图，选择 `sync`。
 - 出现“改名、重命名目录、迁移 Skill 入口”等意图，选择 `rename`，并自动完成仓库目录与本机 Junction 迁移。
+- 出现“删除、移除、下架、卸载某个 Skill”等意图，选择 `delete <skill>`。只有用户明确点名 Skill 且确认删除仓库源目录时执行；仅要求“去掉本机入口”时先澄清，不按语境自动删除。
 - 出现“把 Skill 从一个 Agent 复制、迁移或接入另一个 Agent”等意图，选择 `migrate-agent`；实际 Agent 支持的发现目录和运行环境以当前文档与现场为准。
 - 只有“修改 Skill”但没有发布或接入意图时，不执行外部变更；先询问用户要上传还是仅保留本地修改。
 - 语境同时包含上传和接入两个方向时，按“先上传、再接入”的顺序执行，并在上传完成后重新确认接入目标。
 
 显式参数优先于语境推断；参数与用户明确意图冲突时停止并说明冲突。
 
-任何会改变仓库 Skill 集合或 Codex 受管发现入口的流程，都必须自动维护 `skill-links.json`；`upload`、`adopt`、`rename` 和 `sync` 在结束前都要重新检查清单，不能只修改 Skill 文件而留下过期登记。其他 Agent 的本机入口不属于该清单的现有范围。
+任何会改变仓库 Skill 集合或 Codex 受管发现入口的流程，都必须自动维护 `skill-links.json`；`upload`、`adopt`、`rename`、`delete` 和 `sync` 在结束前都要重新检查清单，不能只修改 Skill 文件而留下过期登记。其他 Agent 的本机入口不属于该清单的现有范围。
 
 ## 跨 Agent 接入：migrate-agent
 
@@ -86,6 +88,32 @@ python -X utf8 <skill-dir>/scripts/migrate-agent-skills.py --source <source-skil
 9. 运行 `git diff --check` 和目标 Skill 校验，只暂存新 Skill 目录及 `skill-links.json`；随后按“上传共同预检”和 Git 优先策略完成该目标的提交与推送。提交前说明目标仓库、分支、文件清单和选定媒介；远端已前进、认证失败、内容审查失败或推送被拒绝时停止，不把失败静默降级为本地完成。
 
 `adopt` 是显式的本地迁移操作。若原目录存在未保存的编辑器内容、目标路径冲突、内容校验不一致或备份无法创建，停止并报告阻塞点，不强行覆盖或删除。
+
+## 删除纳管 Skill：delete
+
+`delete <skill>` 是破坏性操作，只在用户明确点名 Skill 且确认删除仓库源目录时执行。用户只说“去掉本机入口”“不再显示”时先澄清是移除入口还是删除纳管 Skill；本模式不根据语境自动推断为删除。
+
+1. 将 `<skill>` 解析为仓库 `paths.sourceRoot` 下的目录名，名称必须符合小写字母、数字和连字符规则。未纳管目录、普通目录副本或仅存在于其他 Agent 发现目录的 Skill 不作为默认目标；确需删除本机未纳管 Skill 时，要求用户明确说明并加 `-AllowLocalOnly`。
+2. 预检仓库状态：`git status --short` 只允许目标 Skill 目录和 `skill-links.json`；目标目录存在未提交改动时，列出变更并确认它们会随删除一起提交，未确认则停止。远端分支已前进时先执行 `git pull --ff-only`，出现分叉或冲突时停止。
+3. 先预览，不写盘：
+
+```powershell
+pwsh -File <repo>\scripts\remove-personal-skill.ps1 <skill> -RepoRoot <repo>
+```
+
+预览必须列出备份路径、将移除的本机入口、将删除的仓库源目录和 `skill-links.json` 的变化。
+
+4. 用户确认后追加 `-Apply` 执行。脚本按顺序处理：
+   - 将仓库源目录复制到 `paths.backupRoot\<skill>-<timestamp>`，校验备份文件数与源一致且包含 `SKILL.md`；备份失败时停止，不删除源。
+   - 只移除解析目标等于该源目录的目录链接，包括 Codex 入口以及 `.agents\skills`、`.claude\skills`、`.cursor\skills` 等已知发现目录中的同名入口。
+   - 删除仓库源目录。
+   - 从 `skill-links.json` 的 `localOnlySkills` 移除该名称（如果存在）。
+5. 普通目录、同名不同源、错误链接或指向外部目标的入口一律报告冲突并保留，不删除。
+6. 执行 `validate-skill-links.ps1 -Strict` 和 `git diff --check`，确认只剩目标 Skill 的删除与清单变化；出现新的缺失链接或未登记条目时停止，不提交。
+7. 只暂存目标 Skill 路径和 `skill-links.json`，按“上传共同预检”和 Git 优先策略提交并推送。提交说明写明删除的 Skill 名称和备份位置。推送失败时保留本地删除并报告，不得声称远端已删除。
+8. 交付 commit SHA、删除的文件数、备份路径、移除的本机入口清单和校验结果。
+
+不要用 `sync` 的缺失修复逻辑恢复已删除的 Skill；需要恢复时从备份目录或 Git 历史取回。删除后其他 Agent 需重启或新建会话才能刷新发现结果。
 
 ## 自动维护 `skill-links.json`
 

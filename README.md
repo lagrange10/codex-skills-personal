@@ -15,6 +15,7 @@
 │  ├─ bootstrap-skill-repo.ps1       新电脑初始化/克隆仓库
 │  ├─ probe-github-repository.ps1    检测 GitHub 地址是否可达
 │  ├─ rename-personal-skill.ps1      迁移 Skill 目录和 Junction
+│  ├─ remove-personal-skill.ps1      备份并删除纳管 Skill 与本机入口
 │  ├─ sync-personal-skills.ps1       按仓库内容建立或刷新 Junction
 │  ├─ update-personal-skills.ps1     拉取 GitHub 后执行同步和校验
 │  ├─ validate-skill-links.ps1       检查唯一信源、链接目标和遗留入口
@@ -37,15 +38,16 @@
 
 `nacos-skill-in-one` 是同步治理入口；当前实现不需要运行 Nacos 或购买 MSE，GitHub/Git 远端承担媒介和版本历史。
 
-它覆盖首次初始化、上传、接入和目录迁移四种动作：
+它覆盖首次初始化、上传、接入、目录迁移和删除纳管 Skill 五种动作：
 
 - **上传方**：只在 `skills/personal/<skill-name>/` 编辑，检查敏感内容，校验 Skill，提交并推送 `main`，交付提交号和验证结果。
 - **接入方**：在本机仓库执行 `git pull --ff-only`，运行更新脚本，检查 Junction 目标和接入提交号；不得直接编辑发现目录。
 - **首次初始化**：Agent 先读取或生成 `nacos.config.json`，探测远端可达性，再用 `bootstrap-skill-repo.ps1` 克隆已有公开/私有仓库，或调用已登录的 `gh` 创建指定可见性的仓库。
 - **网络不可达**：不覆盖本地目录；Agent 引导修复网络、改用镜像，或使用 `-Offline` 建立 `repository.status=pending` 的本地仓库，网络恢复后再绑定远端。
 - **目录迁移**：用 `rename-personal-skill.ps1` 同步改名仓库目录、frontmatter 和本机 Junction，旧入口保留在备份目录。
+- **删除**：用 `remove-personal-skill.ps1` 先备份仓库源目录，再移除本机入口并删除仓库源；删除默认只预览，确认后加 `-Apply`，随后提交推送 `main`。
 
-可显式使用 `$nacos-skill-in-one bootstrap`、`upload`、`sync` 或 `rename`；未带参数时，根据语境选择方向，意图不明确时先询问。
+可显式使用 `$nacos-skill-in-one bootstrap`、`upload`、`sync`、`rename` 或 `delete <skill>`；未带参数时，根据语境选择方向，意图不明确时先询问。
 
 ## 日常操作
 
