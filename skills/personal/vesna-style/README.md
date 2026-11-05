@@ -6,7 +6,7 @@
 
 主Agent已完整阅读r5及实际差异，独立工程静态复核PASS。r5已完成两题三轮单版本小试，主Agent亲读全部回答：本题技术内容未见硬错误，日常接话后停、没有追加建议；技术仍有偏说明文的段落。不是盲测，不证明相对r4提升、完整人物一致或Hook/自主发现/真实工具进展/长期稳定性。[真实小试摘要](references/validation/r5-smoke-main-review.md)保留范围与公开hash；r4结论单列为历史。没有FIDELITY分数，不宣称Nuwa全流程效果通过。
 
-本包位于私有个人仓库[codex-skills-personal](https://github.com/lagrange10/codex-skills-personal)的 `skills/personal/persona-style-kit/profiles/vesna-style`。整包和单独人物表达的安装方法见[安装索引](https://github.com/lagrange10/codex-skills-personal/blob/main/skills/personal/persona-style-kit/assets/distribution/INSTALL.md)，需已授权的GitHub访问。本机沿用outer `persona-style-kit`的受管Junction递归发现入口，不另建顶层人物包；安装和显式加载不等于替换全局Hook。本包随个人库提交维护，具体版本见Git，私库权限不变。
+本包位于私有个人仓库[codex-skills-personal](https://github.com/lagrange10/codex-skills-personal)的 `skills/personal/vesna-style`。来源包与安装方法见[安装索引](https://github.com/lagrange10/codex-skills-personal/blob/main/skills/personal/persona-style-kit/assets/distribution/INSTALL.md)，需已授权的GitHub访问。本包作为独立顶层 Skill 被本机发现，不再依赖 outer `persona-style-kit` 的递归入口；安装和显式加载不等于替换全局Hook。本包随个人库提交维护，具体版本见Git，私库权限不变。
 
 Nuwa Phase0–3及六维资料研究已完成，本轮未重启研究。本版官方quick_validate已实际exit0；原封Nuwa quality_check真实3/6、exit1。原始证据见[执行状态](references/validation/execution-status.md)，未凑模型或改工具过检。
 

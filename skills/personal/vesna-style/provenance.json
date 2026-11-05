@@ -99,7 +99,7 @@
     "existingHookChanged": false,
     "repository": "https://github.com/lagrange10/codex-skills-personal",
     "packagePath": "skills/personal/persona-style-kit",
-    "profilePath": "skills/personal/persona-style-kit/profiles/vesna-style",
+    "profilePath": "skills/personal/vesna-style",
     "repositoryVisibility": "private",
     "localProfileRevision": "r5",
     "currentRevisionRemotePublication": "maintained-through-personal-repository-commits;see-Git"
