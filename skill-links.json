@@ -7,16 +7,15 @@
     "bbk-route",
     "compare-ecommerce-brands",
     "desktop-observation",
-    "evidence-research",
     "grill-me",
     "grilling",
     "hatch-pet",
     "karpathy-guidelines",
-    "leader",
-    "self-compound",
-    "understand-new-module"
+    "self-compound"
   ],
   "legacyPaths": [
-    "%USERPROFILE%/.codex/skills/work/personal-computer-control-guide"
+    "%USERPROFILE%/.codex/skills/work/personal-computer-control-guide",
+    "%USERPROFILE%/.codex/skills/personal/understand-new-module",
+    "%USERPROFILE%/.codex/skills/code-style-review"
   ]
 }
