@@ -7,7 +7,7 @@ description: 控制 Windows 桌面应用、浏览器或 Android 模拟器时使�
 
 为 Windows 应用、浏览器和 Android 模拟器提供可复用的个人控制流程。只保留跨项目通用的方法；具体产品、公司工程和团队权限由调用方补充。
 
-## 不能调用的情况
+## 授权门禁与不能调用的情况
 
 
 已有 MCP 的软件优先使用其原生 MCP 能力；卡住后可把电脑桌面控制作为可选恢复方式，先说明目标应用与拟操作内容并请求用户同意。任何原生桌面控制（含恢复验收）均须先获同意；只有用户在当前任务明确提到“无人驾驶”时，才可免去这次确认。浏览器 API 控制不受此确认要求影响。
@@ -21,6 +21,13 @@ description: 控制 Windows 桌面应用、浏览器或 Android 模拟器时使�
 4. 只在 `workflows/` 中存在匹配且已验证的流程卡时直接复用；未命中时在已知边界内探索。
 5. 探索得到稳定、可重复的操作后，记录为流程卡，并写清目标状态和成功检查。
 
+## 网页表单状态与金额核对
+
+- 提交额度或预算申请前，先确认金额字段表示“目标总额”还是“新增金额”，并与页面当前总额对照；不得把用户要求的金额静默改成页面最小值。
+- 当截图、无障碍树和 DOM 字段值不一致时，重新读取当前页面，并检查可见字段的 `value`、单选项的 `checked` 和元素可见状态，再决定下一步。
+- 定位器返回 `no_visible_match` 时，先确认表单是否仍打开、目标字段是否可见；不要重复使用旧定位器或旧索引。
+- 网站的最小值、步长或周期规则阻止用户指定值时，不绕过校验；说明页面当前总额、字段含义和最小可提交值，只在用户确定新目标后继续提交。
+
 ## 桌面观测与控制路由
 
 - 需要看窗口、定位目标、截图或判断多屏位置时，读取子 Skill [电脑观测](observation/SKILL.md)，按目标窗口和所需画面选择官方 Computer Use 或 Windows-MCP 的观测方案。
@@ -32,9 +39,9 @@ Unity 滚轮看似不动时，先通过 UnityMCP 读取目标 `ScrollRect` 的 `
 
 ## Computer Use 阻断
 
-如果初始化出现 `Module not found`、`Trusted RPC service is not configured`、`apps` 为空或所需 surface 未启用，读取 [Computer Use Unblocker](../computer-use-unblocker/SKILL.md)，按本次任务需要的通道排障和验收。Edge 能完成的操作继续通过浏览器 API 完成，不为验收浏览器而操作文件资源管理器或其他原生应用。只有用户要求修复原生通道时，才安排对应桌面实操。
+如果初始化出现 `Module not found`、`Trusted RPC service is not configured`、`apps` 为空或所需 surface 未启用，读取 [Computer Use Unblocker](references/computer-use-unblocker/SKILL.md)，按本次任务需要的通道排障和验收。Edge 能完成的操作继续通过浏览器 API 完成，不为验收浏览器而操作文件资源管理器或其他原生应用。只有用户要求修复原生通道时，才安排对应桌面实操。
 
-统一入口初始化失败、但已有官方 browser 服务可用时，按 [Computer Use Unblocker](../computer-use-unblocker/SKILL.md) 的 Edge 浏览器恢复指引验证浏览器 API；初始化故障与用户中断、安全策略阻止须分别处理，不能用另一入口绕过后两者。
+统一入口初始化失败、但已有官方 browser 服务可用时，按 [Computer Use Unblocker](references/computer-use-unblocker/SKILL.md) 的 Edge 浏览器恢复指引验证浏览器 API；初始化故障与用户中断、安全策略阻止须分别处理，不能用另一入口绕过后两者。
 
 ## 流程卡格式
 
