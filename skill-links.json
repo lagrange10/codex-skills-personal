@@ -4,7 +4,6 @@
   "destinationRoot": "%USERPROFILE%/.codex/skills/personal",
   "linkType": "junction",
   "localOnlySkills": [
-    "bbk-route",
     "grilling",
     "karpathy-guidelines"
   ],
