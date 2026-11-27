@@ -5,30 +5,12 @@ param(
     [switch]$Copy
 )
 
-$gitCommand = Get-Command git -ErrorAction SilentlyContinue
-if ($gitCommand) {
-    $git = $gitCommand.Source
+if ($Copy) { throw 'Copy mode is not supported; use directory links.' }
+. (Join-Path $PSScriptRoot 'skill-config.ps1')
+$config = Get-SkillConfig -RepoRoot $RepoRoot
+if (-not $PSBoundParameters.ContainsKey('CodexSkillsRoot')) {
+    $CodexSkillsRoot = Resolve-SkillPath -PathValue $config.paths.codexSkillsRoot -RepoRoot $RepoRoot
 }
-else {
-    $gitCandidates = @(
-        'C:\Program Files\Git\cmd\git.exe',
-        'C:\Users\tao.chen\AppData\Local\Programs\Git\cmd\git.exe',
-        'E:\Program Files\Git\cmd\git.exe'
-    )
-    $git = $gitCandidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
-}
-
-if (-not $git) {
-    throw 'Git executable was not found.'
-}
-
-& $git -C $RepoRoot pull --ff-only
-if ($LASTEXITCODE -ne 0) {
-    throw 'Fast-forward update failed. Resolve local changes before syncing.'
-}
-
-$syncScript = Join-Path $PSScriptRoot 'sync-personal-skills.ps1'
-& $syncScript -RepoRoot $RepoRoot -CodexSkillsRoot $CodexSkillsRoot -Copy:$Copy
-
-$validateScript = Join-Path $PSScriptRoot 'validate-skill-links.ps1'
-& $validateScript -RepoRoot $RepoRoot -CodexSkillsRoot $CodexSkillsRoot
+$sourceRoot = Resolve-SkillPath -PathValue $config.paths.sourceRoot -RepoRoot $RepoRoot
+& python -X utf8 (Join-Path $sourceRoot 'nacos-skill-in-one\scripts\update-personal-skills.py') --repo $RepoRoot --codex-skills-root $CodexSkillsRoot
+exit $LASTEXITCODE

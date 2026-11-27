@@ -33,7 +33,7 @@ Use an explicit mode when the user provides one:
 | `bootstrap` | 在新电脑初始化或克隆 Skill 仓库，生成配置并准备本地发现目录。 |
 | `upload` | 执行上传方流程；由 AI 预检并自动选择安全可行的上传媒介。 |
 | `adopt <skill>` | 将本机现有的本地 Skill 纳入仓库治理，迁入唯一信源、建立 Junction，并默认提交推送到 GitHub。 |
-| `sync` | 执行接入方流程：拉取 GitHub、建立 Junction 并校验本地。 |
+| `sync` | 先检查本地与远端冲突，再同步可安全更新的 Skill，建立 Junction 并报告阻塞项。 |
 | `rename <old> <new>` | 在仓库和本机发现目录同时迁移 Skill 目录；旧 Junction 移到可恢复备份目录。 |
 | `delete <skill>` | 备份后删除纳管 Skill：移除各 Agent 的本机发现入口、删除仓库源目录、同步清单并提交推送。 |
 | `migrate-agent` | 在同一台机器的 Agent 之间接入 Skill；默认预览，确认无冲突后建立发现入口，不上传 Git。 |
@@ -83,7 +83,7 @@ python -X utf8 <skill-dir>/scripts/migrate-agent-skills.py --source <source-skil
 4. 检查仓库工作区和目标路径。仓库中已存在同名 Skill 时停止，不覆盖现有信源；发现其他未提交改动时保留它们，只对本次目标建立明确的变更清单。
 5. 一次性将本地 Skill 迁入 `<paths.sourceRoot>\<skill>`，逐文件校验内容与原目录一致。迁入后仓库目录是唯一可编辑信源；备份仅用于恢复，不得作为 Agent 发现入口或日常编辑源。
 6. 将原发现目录或原 Junction 移到 `<paths.backupRoot>\<skill>-<timestamp>` 作为可恢复备份；不得删除原目录，也不得删除 Junction 指向的外部目标。跨卷移动时先复制并校验，再保留原位置的可恢复备份。
-7. 在 `<paths.codexSkillsRoot>\personal\<skill>` 创建指向仓库源目录的 Junction，并用 `validate-skill-links.ps1` 验证目标、链接类型和内容。
+7. 在 `<paths.codexSkillsRoot>\personal\<skill>` 创建指向仓库源目录的 Junction，并用 `python <skill-dir>/scripts/manage.py validate --repo <repo>` 验证。
 8. 从 `skill-links.json.localOnlySkills` 移除该 Skill（如果存在），再执行 `reconcile`；保留其他真实存在的 `localOnlySkills`，不得为了纳入一个 Skill 改写无关条目。
 9. 运行 `git diff --check` 和目标 Skill 校验，只暂存新 Skill 目录及 `skill-links.json`；随后按“上传共同预检”和 Git 优先策略完成该目标的提交与推送。提交前说明目标仓库、分支、文件清单和选定媒介；远端已前进、认证失败、内容审查失败或推送被拒绝时停止，不把失败静默降级为本地完成。
 
@@ -93,23 +93,23 @@ python -X utf8 <skill-dir>/scripts/migrate-agent-skills.py --source <source-skil
 
 `delete <skill>` 是破坏性操作，只在用户明确点名 Skill 且确认删除仓库源目录时执行。用户只说“去掉本机入口”“不再显示”时先澄清是移除入口还是删除纳管 Skill；本模式不根据语境自动推断为删除。
 
-1. 将 `<skill>` 解析为仓库 `paths.sourceRoot` 下的目录名，名称必须符合小写字母、数字和连字符规则。未纳管目录、普通目录副本或仅存在于其他 Agent 发现目录的 Skill 不作为默认目标；确需删除本机未纳管 Skill 时，要求用户明确说明并加 `-AllowLocalOnly`。
+1. 将 `<skill>` 解析为仓库 `paths.sourceRoot` 下的目录名，名称必须符合小写字母、数字和连字符规则。未纳管目录、普通目录副本或仅存在于其他 Agent 发现目录的 Skill 不作为默认目标；确需删除本机未纳管 Skill 时，要求用户明确说明并加 `--allow-local-only`。
 2. 预检仓库状态：`git status --short` 只允许目标 Skill 目录和 `skill-links.json`；目标目录存在未提交改动时，列出变更并确认它们会随删除一起提交，未确认则停止。远端分支已前进时先执行 `git pull --ff-only`，出现分叉或冲突时停止。
 3. 先预览，不写盘：
 
-```powershell
-pwsh -File <repo>\scripts\remove-personal-skill.ps1 <skill> -RepoRoot <repo>
+```text
+python <skill-dir>/scripts/manage.py delete <skill> --repo <repo>
 ```
 
 预览必须列出备份路径、将移除的本机入口、将删除的仓库源目录和 `skill-links.json` 的变化。
 
-4. 用户确认后追加 `-Apply` 执行。脚本按顺序处理：
+4. 用户确认后追加 `--apply` 执行。脚本按顺序处理：
    - 将仓库源目录复制到 `paths.backupRoot\<skill>-<timestamp>`，校验备份文件数与源一致且包含 `SKILL.md`；备份失败时停止，不删除源。
    - 只移除解析目标等于该源目录的目录链接，包括 Codex 入口以及 `.agents\skills`、`.claude\skills`、`.cursor\skills` 等已知发现目录中的同名入口。
    - 删除仓库源目录。
    - 从 `skill-links.json` 的 `localOnlySkills` 移除该名称（如果存在）。
 5. 普通目录、同名不同源、错误链接或指向外部目标的入口一律报告冲突并保留，不删除。
-6. 执行 `validate-skill-links.ps1 -Strict` 和 `git diff --check`，确认只剩目标 Skill 的删除与清单变化；出现新的缺失链接或未登记条目时停止，不提交。
+6. 执行 `python <skill-dir>/scripts/manage.py validate --repo <repo>` 和 `git diff --check`，确认只剩目标 Skill 的删除与清单变化；出现新的缺失链接或未登记条目时停止，不提交。
 7. 只暂存目标 Skill 路径和 `skill-links.json`，按“上传共同预检”和 Git 优先策略提交并推送。提交说明写明删除的 Skill 名称和备份位置。推送失败时保留本地删除并报告，不得声称远端已删除。
 8. 交付 commit SHA、删除的文件数、备份路径、移除的本机入口清单和校验结果。
 
@@ -123,7 +123,7 @@ Skill 内部自动执行清单对账，让 `skill-links.json` 与当前本机发
 2. 枚举仓库源目录下的个人 Skill，以及发现目录下的一级 Skill 目录；忽略 `legacyPaths` 指向的历史入口和仓库外无关目录。
 3. 对每个仓库 Skill 校验发现目录是否为指向对应源目录的 Junction；缺失、普通副本或目标错误只报告问题，由 `adopt` 或 `sync` 修复，不在 `reconcile` 中强行覆盖。
 4. 将“存在于发现目录、但不在仓库源目录”的 Skill 名称去重、排序后写入 `localOnlySkills`；已不存在的旧条目移除。保留 `schemaVersion`、路径、链接类型和 `legacyPaths` 等无关字段。
-5. 清单内容没有变化时不写文件；有变化时只修改 `skill-links.json`，随后运行 `validate-skill-links.ps1` 并报告新增、移除和未解决的链接问题。
+5. 清单内容没有变化时不写文件；有变化时只修改 `skill-links.json`，随后运行 Python `manage.py validate` 并报告新增、移除和未解决的链接问题。
 6. `upload` 必须在检查待上传文件前自动执行清单对账；如果清单发生变化，将 `skill-links.json` 与本次 Skill 变更放入同一次提交。`adopt`、`rename` 和 `sync` 完成本地处理后也必须自动执行它。
 
 清单对账只登记实际存在的本地额外 Skill，不把不存在的名称长期留在 `localOnlySkills`，也不把仓库 Skill 同时登记为 `localOnlySkills`。
@@ -133,11 +133,11 @@ Skill 内部自动执行清单对账，让 `skill-links.json` 与当前本机发
 Agent 首次使用时先读取现有 `nacos.config.json`；缺失时只向用户询问仓库 URL（或 owner/name）和本机仓库目录，其余路径使用默认值并展示后再写入。
 
 1. 先用 Git Credential Manager 或 `gh auth login` 完成 GitHub 登录，不把凭证写入配置。
-2. 已有仓库时执行：`scripts/bootstrap-skill-repo.ps1 -RepositoryUrl <url> -LocalRoot <local-root>`；公开仓库无需额外凭证。
-3. 需要新建 GitHub 仓库时执行：`scripts/bootstrap-skill-repo.ps1 -LocalRoot <local-root> -GitHubName <owner/name> -Visibility public|private -CreateGitHubRepository`；默认 `private`，公开发布必须显式指定 `-Visibility public`。
+2. 已有仓库时执行：`python <skill-dir>/scripts/manage.py bootstrap --url <url> --repo <local-root>`；公开仓库无需额外凭证。
+3. 需要新建 GitHub 仓库时执行：`python <skill-dir>/scripts/manage.py bootstrap --repo <local-root> --github-name <owner/name> --visibility public|private --create`；默认 `private`，公开发布必须显式指定 `--visibility public`。
 4. 脚本生成的 `nacos.config.json` 是该电脑的路径配置；跨电脑只需为每台电脑设置自己的 `LocalRoot`，仓库内的相对源目录保持不变。
 
-GitHub 地址先用 `scripts/probe-github-repository.ps1` 探测。不可达时不要反复等待或覆盖本地目录，向用户给出三项选择：修复 VPN/代理后重试、改用可达镜像 URL、或使用 `-Offline` 先建立本地仓库并将 `repository.status` 标记为 `pending`，网络恢复后再绑定远端。
+GitHub 地址先用 `python <skill-dir>/scripts/manage.py probe --url <url>` 探测。不可达时不要反复等待或覆盖本地目录，向用户给出三项选择：修复 VPN/代理后重试、改用可达镜像 URL、或使用 `--offline` 先建立本地仓库并将 `repository.status` 标记为 `pending`，网络恢复后再绑定远端。
 
 配置至少包含：`repository.url`、`repository.branch`、`repository.visibility`、`repository.status`、`paths.sourceRoot`、`paths.codexSkillsRoot`、`paths.backupRoot` 和 `linkType`。
 
@@ -226,7 +226,7 @@ Git 配置、Git 上传和 `gh` 均不可用时，记录各自失败原因，最
 
 用户要求更名时，`nacos-skill-in-one rename <old> <new>` 必须作为一次迁移完成：
 
-1. 执行 `<repo>\\scripts\\rename-personal-skill.ps1 <old> <new>`。
+1. 执行 `python <skill-dir>/scripts/manage.py rename <old> <new> --repo <repo>`。
 2. 脚本将仓库目录和 frontmatter 一起改名，将旧 Junction 移到 `%USERPROFILE%\\.codex\\skill-link-backups\\<old>`，再创建指向新目录的 Junction。
 3. 运行接入方流程并校验新路径、目标和提交号。
 
@@ -246,8 +246,9 @@ Git 配置、Git 上传和 `gh` 均不可用时，记录各自失败原因，最
 
 接入方负责把已发布版本接入本机：
 
-1. 在本机仓库执行 `git pull --ff-only`；出现本地冲突时停止，不覆盖本地改动。
-2. 使用本 Skill 的链接工具预览并创建 Codex 入口；其他 Agent 分别使用各自的发现目录重复执行，所有入口都直接指向本机仓库中的源目录。`<sourceRoot>` 使用本机配置的 `paths.sourceRoot`，不使用另一个 Agent 的发现目录作为源：
+1. 执行 `python -X utf8 <skill-dir>/scripts/update-personal-skills.py --repo <repo>`。它先 fetch 并对照本地暂存、未暂存、未跟踪文件和发现入口；历史分叉时停止。同一 Skill 有本地改动、发现入口冲突或远端删除时，保留整个 Skill 并列出原因；其他安全的 Skill 继续同步。完整同步时才快进 Git 分支。
+2. 部分同步只更新安全 Skill 的工作区文件，不移动 HEAD 或暂存区；因此这些文件可能显示为本地变更，**不能声称仓库已完整同步，也不能把它们当作用户改动上传**。处理冲突后重新执行预检；若文件已与远端一致但仍阻止 Git 快进，报告具体路径，协助用户处理，不能假称重新运行一定完成。公共文件在部分同步时暂缓；远端删除涉及本地删除时，先取得用户明确批准。
+3. 脚本对非阻塞 Skill 预览并创建 Codex Junction；普通目录、错误链接和同名不同源入口均保留并报告。其他 Agent 分别使用各自的发现目录重复执行，所有入口都直接指向本机仓库中的源目录。`<sourceRoot>` 使用本机配置的 `paths.sourceRoot`，不使用另一个 Agent 的发现目录作为源：
 
 ```powershell
 python -X utf8 <skill-dir>/scripts/migrate-agent-skills.py --source <sourceRoot> --canonical-root <sourceRoot> --destination <codexSkillsRoot>/personal --max-depth 1
@@ -256,13 +257,13 @@ python -X utf8 <skill-dir>/scripts/migrate-agent-skills.py --source <sourceRoot>
 
 发现冲突时保留现有内容并报告；不得使用旧同步脚本的 `-Copy` 或自动替换已有入口。新建链接后重新预览并检查目标。
 
-3. 运行严格校验，确认所有受管 Skill 均指向仓库：
+4. 完整同步后运行严格校验，确认所有受管 Skill 均指向仓库；部分同步时分别报告已同步和被阻塞项，不把预期缺失的链接当作完成：
 
-```powershell
-<repo>\scripts\validate-skill-links.ps1 -Strict
+```text
+python <skill-dir>/scripts/manage.py validate --repo <repo>
 ```
 
-4. 读取目标 `SKILL.md` 的实际内容，并记录接入的提交号。
+5. 读取目标 `SKILL.md` 的实际内容，报告完整或部分同步状态、远端提交号、已同步 Skill 和每个阻塞原因；退出码 0 为完整、2 为部分、1 为失败。
 
 上传方改变 GitHub 内容，接入方拉取版本并建立链接；编辑时应打开链接解析后的唯一源目录，不能创建或维护发现目录的独立副本。
 

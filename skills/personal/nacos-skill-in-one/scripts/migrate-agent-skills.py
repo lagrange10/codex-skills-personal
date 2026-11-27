@@ -6,8 +6,6 @@ import json
 import os
 from pathlib import Path
 import re
-import shutil
-import subprocess
 import sys
 
 
@@ -42,15 +40,34 @@ def make_junction(destination, source):
     if os.name != "nt":
         destination.symlink_to(source, target_is_directory=True)
         return
-    def quote(value):
-        return "'" + str(value).replace("'", "''") + "'"
-    command = f"$ErrorActionPreference='Stop'; New-Item -ItemType Junction -Path {quote(destination)} -Target {quote(source)} | Out-Null"
-    shell = shutil.which("pwsh") or shutil.which("powershell.exe")
-    if not shell:
-        raise RuntimeError("PowerShell is required to create junctions")
-    result = subprocess.run([shell, "-NoProfile", "-NonInteractive", "-Command", command], capture_output=True, text=True)
-    if result.returncode:
-        raise RuntimeError(result.stderr.strip() or "junction creation failed")
+    import ctypes
+    import struct
+    from ctypes import wintypes
+
+    target = str(source.resolve(strict=True))
+    if target.startswith("\\\\"):
+        raise RuntimeError("Junction targets must be local paths")
+    substitute = ("\\??\\" + target).encode("utf-16-le")
+    display = target.encode("utf-16-le")
+    path_buffer = substitute + b"\0\0" + display + b"\0\0"
+    body = struct.pack("<HHHH", 0, len(substitute), len(substitute) + 2, len(display)) + path_buffer
+    data = struct.pack("<IHH", 0xA0000003, len(body), 0) + body
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+    kernel.CreateFileW.restype = wintypes.HANDLE
+    kernel.DeviceIoControl.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD), wintypes.LPVOID]
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    destination.mkdir()
+    handle = kernel.CreateFileW(str(destination), 0x40000000, 7, None, 3, 0x02200000, None)
+    if handle == wintypes.HANDLE(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        returned = wintypes.DWORD()
+        buffer = ctypes.create_string_buffer(data)
+        if not kernel.DeviceIoControl(handle, 0x000900A4, buffer, len(data), None, 0, ctypes.byref(returned), None):
+            raise ctypes.WinError(ctypes.get_last_error())
+    finally:
+        kernel.CloseHandle(handle)
 
 
 def main():
