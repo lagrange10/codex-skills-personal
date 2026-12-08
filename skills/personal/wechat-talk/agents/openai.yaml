@@ -1,0 +1,6 @@
+interface:
+  display_name: "微信聊天记录分析"
+  short_description: "后台只读本机已登录微信，按个人、群聊、成员及时间段提取与分析聊天记录"
+  default_prompt: "使用 $wechat-talk 后台读取并分析本机微信聊天记录，按我指定的个人或群聊和时间段筛选。"
+policy:
+  allow_implicit_invocation: true
