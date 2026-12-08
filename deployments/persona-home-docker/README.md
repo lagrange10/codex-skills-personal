@@ -1,0 +1,84 @@
+# Persona 家庭 Docker 部署
+
+用官方 Compose 在个人设备上部署一个新的 Persona Hub。Hub 管理手机和电脑的连接，执行任务的电脑通过 Persona Link 接入，Codex 在该电脑上运行。部署包固定使用本次验证过的 Persona v0.12.0，包含官方 Compose、扩展沙箱配置和安全的本机起步配置。
+
+## 1. 在家启动 Hub
+
+建议用家中常开的 Linux 电脑或支持 Docker Compose 的 NAS。Windows 上的 WSL2 Ubuntu 也跑通过同一套服务，但 WSL 的 NAT 和退出行为需要额外照顾。只想在家保持 Hub 常驻时，先选 Linux 或 NAS。
+
+在 GitHub 获取此目录，再复制到独立的运行目录，让版本控制和实际运行数据各自存放。下列命令从本目录执行，目标目录应当是新目录。
+
+```sh
+mkdir -p "$HOME/persona-home"
+cp compose.yaml extension-seccomp.json .env.example .gitignore "$HOME/persona-home/"
+cd "$HOME/persona-home"
+cp .env.example .env
+docker compose config --quiet
+docker compose up -d
+docker compose ps
+curl -fsS http://127.0.0.1:18660/api/v1/health
+```
+
+看到健康接口返回 `ok: true` 后，可以在 Hub 主机打开 `http://127.0.0.1:18660`。安装中 PostgreSQL 会生成新的数据库密码，Hub 会生成自己的身份和密钥。默认两条端口仅向本机开放。Compose 使用 `edge`、`hub-blue`、`manager` 和 `postgres` 四项服务，部分服务没有 Docker 健康检查，验收以网页和健康接口为准。
+
+## 2. 选手机到 Hub 的连接方式
+
+### 家庭 Wi-Fi 直连
+
+手机和 Hub 主机需要在可互通的家庭网络中。确定 Docker 主机的局域网地址，例如 `192.168.1.50`，把下面的值填入运行目录的 `.env`。示例地址必须替换为自己的地址。
+
+```dotenv
+PERSONA_PUBLIC_URL=https://192.168.1.50:18662
+PERSONA_TLS_PORT=192.168.1.50:18662
+```
+
+保留 `PERSONA_PORT=127.0.0.1:18660`，再运行 `docker compose up -d`。用家里手机验证能连到 HTTPS 端口，然后按下文配对。访客 Wi-Fi 或设备隔离可能挡住这条路径。WSL2 默认 NAT 时，Windows 里的局域网 IP 通常不属于 WSL，不能原样填进这个绑定示例。请先验证 Windows 到 WSL 的连接，再选择适用的 Linux/NAS 部署或 Tailscale 方案。
+
+### Tailscale 远程访问
+
+在家里的 Hub 主机和个人手机安装 Tailscale，分别登录并加入同一个 tailnet。WSL2 安装时按 Ubuntu 版本使用 Tailscale 官方软件源。Android 可从应用商店安装，若商店无法下载，可从 [Tailscale 官方软件包站](https://pkgs.tailscale.com/stable/#android)下载 APK 并按其 SHA-256 文件核对。
+
+保持 Compose 的两个端口都绑定本机。在 Hub 主机运行以下命令，用 Tailscale Serve 把私有网络的 TCP 18662 转发到 Persona 的 TLS 端口。
+
+```sh
+tailscale ip -4
+sudo tailscale serve --bg --tcp=18662 tcp://127.0.0.1:18662
+tailscale serve status
+```
+
+手机使用 `https://<Hub 的 Tailscale IPv4>:18662`。这是 TCP 转发，Persona 的 TLS 和配对指纹仍从 Hub 来，手机应核对指纹。Serve 在 tailnet 内提供入口。若要让新配对链接包含此地址，将运行目录的 `PERSONA_PUBLIC_URL` 更新为这个 HTTPS 地址并运行 `docker compose up -d`。如果此前已配对，也可在 Persona App 的「设置 → 连接」把此地址加为候选地址。关掉 Wi-Fi、使用移动数据，并断开 USB 转发，再检查 Persona 显示「已连接」和正在使用的地址。
+
+### 获取配对码
+
+在 Hub 主机的运行目录执行：
+
+```sh
+docker compose exec edge personad hub pair
+```
+
+用 Persona App 扫码或打开配对链接。先确认 Hub 地址和公钥指纹，再确认配对。Docker 版从 `edge` 服务生成配对码。Android APK 和发布清单可从 [Persona v0.12.0 官方发布页](https://github.com/nwverse/persona/releases/tag/v0.12.0)取得。
+
+## 3. 接入执行电脑和 Codex
+
+1. 按 [Persona Link Windows 安装说明](https://github.com/nwverse/persona/blob/v0.12.0/docs/operations/windows.md#install-and-start-at-logon)安装官方连接端和执行节点，用 Hub 生成的电脑配对链接绑定，确认电脑在线。
+2. 在该电脑安装独立的 Codex CLI，并核对 `codex --version` 和 `codex login status`。确认 Persona 执行节点能找到这份 CLI。
+3. 在 Persona 的「模型配置 → 主对话」选择 Codex，先发一条简单测试消息。要让新建 Agent 也默认使用 Codex，在「模型配置 → Agents」单独设置，并验证新会话确实由 Codex 执行。
+4. 用手机确认能收到回复。若要停止、审批或继续某条已有桌面聊天，单独核对那条聊天是否提供对应操作。
+
+## 4. 排障和维护
+
+| 现象 | 先验证什么 |
+| --- | --- |
+| 手机只能本机连通时使用 | 查 App 的当前连接地址。若手机指向 `127.0.0.1`，该地址代表手机自己。改为可达的家庭 LAN 或 tailnet 地址后，再测拔线。 |
+| Wi-Fi 上手机到电脑超时 | 先用无数据的临时服务验证手机能否到达主机端口。跨网段、防火墙和设备隔离都可能导致超时。 |
+| Hub 在线但助理没有回复 | 健康接口和 `ready=true` 只证明服务、配置存在，实际收发才能证明模型可用。默认 Claude Code 可能卡在首次引导。 |
+| Windows 启动 Codex 时提示用户目录短路径不存在 | 核对执行节点进程的 `TEMP` 和 `TMP` 是否使用完整路径，以及 PATH 是否优先找到独立 Codex CLI。 |
+| 切换 Codex 后旧主对话消息排队 | 用独立测试对话验证 Codex。若旧主对话仍绑定失效的运行会话，使用 Persona 的「新主对话」保留旧记录，再验证新主对话实际收发。 |
+| 能看到桌面聊天，但无法发送或停止 | 历史读取和控制使用不同接口。没有可用的桌面 IPC 或 app-server 控制端点时，该聊天可能只读。新建由 Persona 管理的 Codex 对话可单独验证。 |
+| WSL 停止后手机离线 | Hub 依赖 WSL 运行。按需用前台 `docker compose up` 保持该会话，并用健康检查确认恢复。常驻部署可考虑家中的 Linux/NAS。 |
+
+更新前备份个人部署的 `.env`、Compose 配置、`data/` 下的 Hub 身份和状态，并按 [Persona Docker 备份说明](https://github.com/nwverse/persona/blob/v0.12.0/docs/operations/docker.md)分别导出 Hub 和内置 Manager 的 PostgreSQL 数据库。Codex 的工作目录和聊天由执行电脑管理，需要单独备份。这个仓库只维护重建模板和说明，运行目录的配置、数据库和备份应独立保存。
+
+## 来源与验证范围
+
+[Persona v0.12.0](https://github.com/nwverse/persona/tree/v0.12.0) 的 `deploy/docker/compose.yaml` 和 `extension-seccomp.json` 原样收录，许可见 [LICENSE.persona](LICENSE.persona)。实测来源为 Windows + WSL2 + Docker、Windows Persona Link、Android 配对和 Tailscale 移动数据访问。家庭网络中的 LAN 直连仍以目标主机与手机实际互通为准。

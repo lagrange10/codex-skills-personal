@@ -1,0 +1,212 @@
+# Rolling-upgrade adapter: keep the project and database identities of existing deployments.
+# Both environment spellings address the same containers and the same host directories.
+name: ${PERSONA_COMPOSE_PROJECT:-jarvis}
+
+x-hub-slot: &hub-slot
+  restart: unless-stopped
+  init: true
+  # Room for hub worker drain (6 s) + child manager in-flight drain (5 s) and Postgres writer-lease release.
+  stop_grace_period: 15s
+  # Non-root bubblewrap uses a nested user namespace, not host CAP_SYS_ADMIN.
+  # See docs/operations/docker.md "Extension sandboxes" for host kernel requirements.
+  security_opt:
+    - no-new-privileges:true
+    - seccomp=./extension-seccomp.json
+  depends_on:
+    postgres:
+      condition: service_healthy
+    edge:
+      condition: service_started
+  # Slots listen on shared Unix sockets under ./data/run/; external health is checked through edge.
+  healthcheck:
+    disable: true
+  environment:
+    PUID: ${PUID:-}
+    PGID: ${PGID:-}
+    TZ: ${TZ:-UTC}
+    PERSONA_PUBLIC_URL: ${PERSONA_PUBLIC_URL-${JARVIS_PUBLIC_URL:-}}
+    JARVIS_PUBLIC_URL: ${PERSONA_PUBLIC_URL-${JARVIS_PUBLIC_URL:-}}
+    PERSONA_DATABASE_URL: postgres://${PERSONA_DB_USER:-jarvis}:${PERSONA_DB_PASSWORD-${JARVIS_DB_PASSWORD:-}}@postgres:5432/${PERSONA_DB_NAME:-jarvis}?sslmode=disable
+    JARVIS_DATABASE_URL: postgres://${PERSONA_DB_USER:-jarvis}:${PERSONA_DB_PASSWORD-${JARVIS_DB_PASSWORD:-}}@postgres:5432/${PERSONA_DB_NAME:-jarvis}?sslmode=disable
+    PERSONA_ADMIN_ACCESS: ${PERSONA_ADMIN_ACCESS-${JARVIS_ADMIN_ACCESS:-}}
+    JARVIS_ADMIN_ACCESS: ${PERSONA_ADMIN_ACCESS-${JARVIS_ADMIN_ACCESS:-}}
+    PERSONA_ADMIN_CIDRS: ${PERSONA_ADMIN_CIDRS-${JARVIS_ADMIN_CIDRS:-}}
+    JARVIS_ADMIN_CIDRS: ${PERSONA_ADMIN_CIDRS-${JARVIS_ADMIN_CIDRS:-}}
+    PERSONA_IMAGE: ${PERSONA_IMAGE-${JARVIS_IMAGE:-}}
+    JARVIS_IMAGE: ${PERSONA_IMAGE-${JARVIS_IMAGE:-}}
+    PERSONA_REGISTRY_TOKEN: ${PERSONA_REGISTRY_TOKEN-${JARVIS_REGISTRY_TOKEN:-}}
+    JARVIS_REGISTRY_TOKEN: ${PERSONA_REGISTRY_TOKEN-${JARVIS_REGISTRY_TOKEN:-}}
+    # Where node builds for the computers' other platforms come from (a release's dl/, a mirror, or off; empty: the
+    # image's own, docs/operations/docker.md "Node builds").
+    PERSONA_NODE_PACKAGES: ${PERSONA_NODE_PACKAGES:-}
+    # 0: run on personad rather than persona-hub and persona-manager (docs/operations/docker.md "Programs").
+    PERSONA_SPLIT_PROGRAMS: ${PERSONA_SPLIT_PROGRAMS:-}
+    # In child mode, the built-in assistant talks to the hub through edge's stable address.
+    PERSONA_ASSISTANT_HUB: http://edge:18660
+    # In service mode (default for new installs), the dedicated manager service runs the built-in assistant.
+    PERSONA_BUILTIN_MANAGER: separate
+  volumes:
+    # A single host store is visible at either image generation's state root (also carries run/ sockets for edge).
+    # Never mount docker.sock into any container; deploy/docker/switch.sh orchestrates blue-green cutovers from the host.
+    - ./data:/home/persona/.persona
+    - ./data:/home/jarvis/.jarvis
+    # Optional SSH keys must be mounted at the home used by the selected image.
+    # - ~/.ssh:/home/persona/.ssh:ro
+    # - ~/.ssh:/home/jarvis/.ssh:ro
+
+services:
+  # Resident edge holding external TCP ports (18660/18662) and relaying connections with PROXY v2 to the active slot.
+  edge:
+    # PERSONA_IMAGE in .env (or the older JARVIS_IMAGE); with neither, compose stops: the service has "neither an image
+    # nor a build context". No `:?` inside the default: Compose before 5.0.2 evaluates a default even when its
+    # variable is set, so a check there would fail installs that set only PERSONA_IMAGE.
+    image: ${PERSONA_IMAGE-${JARVIS_IMAGE:-}}
+    restart: unless-stopped
+    init: true
+    command: ["hub", "edge", "--external-slots"]
+    security_opt:
+      - no-new-privileges:true
+    # The image's own check (wget /api/v1/health) on a schedule from .env; each run makes dockerd rewrite and fsync
+    # the container's state, docs/operations/docker.md "Disk writes".
+    healthcheck:
+      interval: ${PERSONA_HUB_HEALTHCHECK_INTERVAL:-30s}
+      timeout: ${PERSONA_HUB_HEALTHCHECK_TIMEOUT:-5s}
+      retries: ${PERSONA_HUB_HEALTHCHECK_RETRIES:-3}
+    logging: &logging
+      driver: ${PERSONA_LOG_DRIVER:-json-file}
+      options:
+        max-size: "${PERSONA_LOG_MAX_SIZE:-10m}"
+        max-file: "${PERSONA_LOG_MAX_FILE:-3}"
+    environment:
+      PUID: ${PUID:-}
+      PGID: ${PGID:-}
+      TZ: ${TZ:-UTC}
+      PERSONA_PUBLIC_URL: ${PERSONA_PUBLIC_URL-${JARVIS_PUBLIC_URL:-}}
+      JARVIS_PUBLIC_URL: ${PERSONA_PUBLIC_URL-${JARVIS_PUBLIC_URL:-}}
+      PERSONA_DATABASE_URL: postgres://${PERSONA_DB_USER:-jarvis}:${PERSONA_DB_PASSWORD-${JARVIS_DB_PASSWORD:-}}@postgres:5432/${PERSONA_DB_NAME:-jarvis}?sslmode=disable
+      JARVIS_DATABASE_URL: postgres://${PERSONA_DB_USER:-jarvis}:${PERSONA_DB_PASSWORD-${JARVIS_DB_PASSWORD:-}}@postgres:5432/${PERSONA_DB_NAME:-jarvis}?sslmode=disable
+      PERSONA_ADMIN_ACCESS: ${PERSONA_ADMIN_ACCESS-${JARVIS_ADMIN_ACCESS:-}}
+      JARVIS_ADMIN_ACCESS: ${PERSONA_ADMIN_ACCESS-${JARVIS_ADMIN_ACCESS:-}}
+      PERSONA_ADMIN_CIDRS: ${PERSONA_ADMIN_CIDRS-${JARVIS_ADMIN_CIDRS:-}}
+      JARVIS_ADMIN_CIDRS: ${PERSONA_ADMIN_CIDRS-${JARVIS_ADMIN_CIDRS:-}}
+      PERSONA_IMAGE: ${PERSONA_IMAGE-${JARVIS_IMAGE:-}}
+      JARVIS_IMAGE: ${PERSONA_IMAGE-${JARVIS_IMAGE:-}}
+    ports:
+      - "${PERSONA_PORT-${JARVIS_PORT:-18660}}:18660"
+      - "${PERSONA_TLS_PORT-${JARVIS_TLS_PORT:-18662}}:18662"
+    volumes:
+      - ./data:/home/persona/.persona
+      - ./data:/home/jarvis/.jarvis
+
+  # Primary blue-green hub slot (active on cold start; auto-registers as standby when green is already serving).
+  hub-blue:
+    <<: *hub-slot
+    logging: *logging
+    image: ${PERSONA_BLUE_IMAGE:-${PERSONA_IMAGE-${JARVIS_IMAGE:-}}}
+    command: ["hub", "slot", "--register", "--slot", "blue"]
+
+  # Alternate blue-green hub slot started on demand by deploy/docker/switch.sh (--profile green).
+  hub-green:
+    <<: *hub-slot
+    logging: *logging
+    profiles: ["green"]
+    image: ${PERSONA_GREEN_IMAGE:-${PERSONA_IMAGE-${JARVIS_IMAGE:-}}}
+    command: ["hub", "slot", "--register", "--slot", "green"]
+
+  # Built-in assistant manager service (runs when hub.json has assistant.mode: "service", the default for new installs).
+  # Stays connected across blue-green hub slot switches through http://edge:18660.
+  manager:
+    image: ${PERSONA_IMAGE-${JARVIS_IMAGE:-}}
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 15s
+    command: ["supervise", "--manager-only", "--hub", "http://edge:18660"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      edge:
+        condition: service_healthy
+    healthcheck:
+      disable: true
+    logging: *logging
+    environment:
+      PUID: ${PUID:-}
+      PGID: ${PGID:-}
+      TZ: ${TZ:-UTC}
+      PERSONA_DATABASE_URL: postgres://${PERSONA_DB_USER:-jarvis}:${PERSONA_DB_PASSWORD-${JARVIS_DB_PASSWORD:-}}@postgres:5432/${PERSONA_DB_NAME:-jarvis}?sslmode=disable
+      JARVIS_DATABASE_URL: postgres://${PERSONA_DB_USER:-jarvis}:${PERSONA_DB_PASSWORD-${JARVIS_DB_PASSWORD:-}}@postgres:5432/${PERSONA_DB_NAME:-jarvis}?sslmode=disable
+      PERSONA_IMAGE: ${PERSONA_IMAGE-${JARVIS_IMAGE:-}}
+      JARVIS_IMAGE: ${PERSONA_IMAGE-${JARVIS_IMAGE:-}}
+      PERSONA_NODE_PACKAGES: ${PERSONA_NODE_PACKAGES:-}
+      PERSONA_SPLIT_PROGRAMS: ${PERSONA_SPLIT_PROGRAMS:-}
+    volumes:
+      - ./data:/home/persona/.persona
+      - ./data:/home/jarvis/.jarvis
+      # - ~/.ssh:/home/persona/.ssh:ro
+      # - ~/.ssh:/home/jarvis/.ssh:ro
+
+  postgres:
+    image: ${PERSONA_POSTGRES_IMAGE-${JARVIS_POSTGRES_IMAGE:-postgres:18-alpine}}
+    restart: unless-stopped
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -eu
+        if [ -z "$${POSTGRES_PASSWORD:-}" ]; then
+          f=/run/persona/db-password
+          if [ ! -s "$$f" ] && [ -s "$${PGDATA:-/var/lib/postgresql/data}/PG_VERSION" ]; then
+            echo "the database already exists but its password is missing: restore PERSONA_DB_PASSWORD or data/docker/db-password" >&2
+          elif [ ! -s "$$f" ]; then
+            (umask 077 && tr -dc 0-9a-f < /dev/urandom | head -c 48 > "$$f.new" && mv "$$f.new" "$$f")
+            echo "first start: generated data/docker/db-password" >&2
+          fi
+          if [ -s "$$f" ]; then
+            POSTGRES_PASSWORD="$$(cat "$$f")"
+            export POSTGRES_PASSWORD
+          fi
+        fi
+        # wal_compression=auto (the default): lz4 when this postgres takes it (15 or later, built with lz4), else off.
+        # PERSONA_POSTGRES_IMAGE can name any image, and postgres does not start with a value it does not know.
+        for a in "$$@"; do
+          shift
+          if [ "$$a" = wal_compression=auto ]; then
+            a=wal_compression=off
+            major=$$(postgres -V 2>/dev/null | sed -n 's/^[^0-9]*\([0-9][0-9]*\).*/\1/p')
+            if [ "$${major:-0}" -ge 15 ] && pg_config --configure 2>/dev/null | grep -q -- --with-lz4; then
+              a=wal_compression=lz4
+            fi
+          fi
+          set -- "$$@" "$$a"
+        done
+        exec docker-entrypoint.sh "$$@"
+      - postgres-entrypoint
+    # PostgreSQL's own defaults unless .env says otherwise, except wal_compression (auto, which the entrypoint above
+    # resolves) and checkpoint_timeout (15min; docs/operations/docker.md "Disk writes"). Settings given here win over
+    # ALTER SYSTEM and postgresql.conf.
+    command:
+      - postgres
+      - -c
+      - synchronous_commit=${PERSONA_POSTGRES_SYNCHRONOUS_COMMIT:-on}
+      - -c
+      - wal_compression=${PERSONA_POSTGRES_WAL_COMPRESSION:-auto}
+      - -c
+      - checkpoint_timeout=${PERSONA_POSTGRES_CHECKPOINT_TIMEOUT:-15min}
+      - -c
+      - wal_writer_delay=${PERSONA_POSTGRES_WAL_WRITER_DELAY:-200ms}
+    logging: *logging
+    environment:
+      # These are persistent database identities, not product display names.
+      # Installations explicitly migrated to another role/database must configure them.
+      POSTGRES_USER: ${PERSONA_DB_USER:-jarvis}
+      POSTGRES_DB: ${PERSONA_DB_NAME:-jarvis}
+      POSTGRES_PASSWORD: ${PERSONA_DB_PASSWORD-${JARVIS_DB_PASSWORD:-}}
+      TZ: ${TZ:-UTC}
+    volumes:
+      - ./postgres:/var/lib/postgresql
+      - ./data/docker:/run/persona
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "${PERSONA_DB_USER:-jarvis}", "-d", "${PERSONA_DB_NAME:-jarvis}"]
+      interval: ${PERSONA_POSTGRES_HEALTHCHECK_INTERVAL:-5s}
+      timeout: ${PERSONA_POSTGRES_HEALTHCHECK_TIMEOUT:-5s}
+      retries: ${PERSONA_POSTGRES_HEALTHCHECK_RETRIES:-30}
