@@ -65,6 +65,8 @@ docker compose exec edge personad hub pair
 3. 在 Persona 的「模型配置 → 主对话」选择 Codex，先发一条简单测试消息。要让新建 Agent 也默认使用 Codex，在「模型配置 → Agents」单独设置，并验证新会话确实由 Codex 执行。
 4. 用手机确认能收到回复。若要停止、审批或继续某条已有桌面聊天，单独核对那条聊天是否提供对应操作。
 
+仅在 Windows 本机使用时，可以在浏览器里完成同样的收发。依次验证助手回复和 Agents 新建终端会话。 [本机网页和 Codex](RESEARCH.md#本机网页和-codex)
+
 ## 4. 排障和维护
 
 | 现象 | 先验证什么 |
@@ -75,10 +77,14 @@ docker compose exec edge personad hub pair
 | Windows 启动 Codex 时提示用户目录短路径不存在 | 核对执行节点进程的 `TEMP` 和 `TMP` 是否使用完整路径，以及 PATH 是否优先找到独立 Codex CLI。 |
 | 切换 Codex 后旧主对话消息排队 | 用独立测试对话验证 Codex。若旧主对话仍绑定失效的运行会话，使用 Persona 的「新主对话」保留旧记录，再验证新主对话实际收发。 |
 | 能看到桌面聊天，但无法发送或停止 | 历史读取和控制使用不同接口。没有可用的桌面 IPC 或 app-server 控制端点时，该聊天可能只读。新建由 Persona 管理的 Codex 对话可单独验证。 |
+| Windows 本机网页能打开，配对或助理 API 失败 | 分别核对 Hub 的 HTTP 和 HTTPS 入口。本文的本机网页方案把浏览器请求转发到 Hub 的 TLS 端口，并校验上游证书。 [本机网页配置](RESEARCH.md#让浏览器访问-hub) |
+| Agents 报 `The agent service (herdr) ... has stopped`，点 Restart 后失败 | Persona v0.12.0 的 Windows 节点无法代为启动 classic herdr。手动运行 Windows 原生版 `herdr.exe server` 后，先核对运行状态，再从 Agents 创建一条 Codex 测试会话。 [herdr 修复](RESEARCH.md#启动-agents-的-herdr-服务) |
 | WSL 停止后手机离线 | Hub 依赖 WSL 运行。按需用前台 `docker compose up` 保持该会话，并用健康检查确认恢复。常驻部署可考虑家中的 Linux/NAS。 |
 
 更新前备份个人部署的 `.env`、Compose 配置、`data/` 下的 Hub 身份和状态，并按 [Persona Docker 备份说明](https://github.com/nwverse/persona/blob/v0.12.0/docs/operations/docker.md)分别导出 Hub 和内置 Manager 的 PostgreSQL 数据库。Codex 的工作目录和聊天由执行电脑管理，需要单独备份。这个仓库只维护重建模板和说明，运行目录的配置、数据库和备份应独立保存。
 
 ## 来源与验证范围
 
-[Persona v0.12.0](https://github.com/nwverse/persona/tree/v0.12.0) 的 `deploy/docker/compose.yaml` 和 `extension-seccomp.json` 原样收录，许可见 [LICENSE.persona](LICENSE.persona)。实测来源为 Windows + WSL2 + Docker、Windows Persona Link、Android 配对和 Tailscale 移动数据访问。家庭网络中的 LAN 直连仍以目标主机与手机实际互通为准。
+部署包收录了上游的 `deploy/docker/compose.yaml` 和 `extension-seccomp.json`。 [Persona v0.12.0](https://github.com/nwverse/persona/tree/v0.12.0) · [许可证](LICENSE.persona)
+
+实测覆盖 Windows + WSL2 + Docker、Windows Persona Link、浏览器助手、herdr 中的 Codex 会话、Android 配对和 Tailscale 移动数据访问。家庭局域网直连取决于目标设备之间的实际可达性。公司网络、数据留存实验和政策研究见 [Persona 探索与实测记录](RESEARCH.md)。
