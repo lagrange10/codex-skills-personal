@@ -20,6 +20,8 @@ description: 后台读取并分析本机微信聊天记录，支持指定个人�
 
 先执行 `probe` 确认微信版本；3.9.12.51 使用下方内置读取器，4.x 按 [WeFlow 参考](references/weflow.md) 操作。内置读取器需要 Python 3.10+、`psutil` 和 `pycryptodome`；使用当前机器实际可用的 Python，不要为此升级微信或关闭防病毒。
 
+在本机 `win-local` 环境，微信 4.2.x 优先使用已验证的 Python 环境 `E:\Codex\tools\wechat-talk-package\venv`（解释器为 `Scripts\python.exe`）和 WeFlow 8.1.1 目录 `E:\Codex\tools\WeFlow\v8.1.1`。默认 PATH 找不到命令或提示缺少依赖时，直接使用这些路径，无需重新安装依赖或切换到桌面 GUI；WeFlow 可执行文件的完整路径见参考文档。
+
 ```powershell
 python <skill-dir>/scripts/wechat_talk.py probe
 python <skill-dir>/scripts/wechat_talk.py conversations --search "价值投资探索者" --kind group

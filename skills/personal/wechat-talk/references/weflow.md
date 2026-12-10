@@ -2,6 +2,8 @@
 
 已在 Windows 微信 4.2.0.53 与 WeFlow CLI 8.1.1 实测：数据库连接、查找群聊及按日期导出 JSON 成功。其他版本先查 [WeFlow 官方说明](https://github.com/334456777/WeFlow/blob/main/README.zh-CN.md)和实际命令帮助，不保证兼容。
 
+本机 `win-local` 的 WeFlow CLI 位于 `E:\Codex\tools\WeFlow\v8.1.1\weflow-v8.1.1-windows-x64\weflow.exe`。微信 4.2.x 下若默认 PATH 找不到 `weflow`，使用该完整路径执行下文命令，例如 `& 'E:\Codex\tools\WeFlow\v8.1.1\weflow-v8.1.1-windows-x64\weflow.exe' --version`；无需重新安装或切换到桌面 GUI。读取器的 Python 环境为 `E:\Codex\tools\wechat-talk-package\venv`，提示缺少依赖时使用其 `Scripts\python.exe`。
+
 ## 准备与首次密钥获取
 
 1. 使用本机已有的 WeFlow CLI；未安装时从官方 Releases 获取对应平台版本，验证发布包的 SHA-256，并按用户安装位置偏好部署。不要把可执行文件或账号配置打包进 Skill。
