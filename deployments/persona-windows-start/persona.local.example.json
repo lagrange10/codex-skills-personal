@@ -1,0 +1,9 @@
+{
+  "wsl_distro": "PersonaHub",
+  "wsl_hub_dir": "/opt/persona-hub",
+  "caddy_bin": "E:/Apps/Caddy/caddy.exe",
+  "herdr_bin": "E:/Apps/herdr/herdr.exe",
+  "agy_bin": "E:/Apps/AntigravityCLI/agy.exe",
+  "node_bin": "C:/Program Files/nodejs/node.exe",
+  "agy_proxy": ""
+}
