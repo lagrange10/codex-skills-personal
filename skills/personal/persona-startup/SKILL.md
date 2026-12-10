@@ -1,6 +1,6 @@
 ---
 name: persona-startup
-description: 在 Windows 上配置、启动和排查 Persona Hub、Link、网页入口及可选的 Antigravity 独立代理；用于一键启动或跨电脑恢复 Persona。
+description: 在 Windows 上配置、启动和排查 Persona Hub、Link、网页入口及 Antigravity 独立代理；用于一键启动、更新后代理失效或跨电脑恢复 Persona。
 ---
 
 # Persona Windows 启动
@@ -9,6 +9,10 @@ description: 在 Windows 上配置、启动和排查 Persona Hub、Link、网页
 
 验收分层进行：Hub 健康接口；Link connected 和 Node online；Edge 经本机入口与 Codex 助理实际对话；需要 Antigravity 时，在普通 `agy` 会话实际收到回复。独立 CLI 回复不能代替 Persona 会话验收。
 
-代理边界：仅给 Antigravity companion 及其子进程传入 `HTTP_PROXY`、`HTTPS_PROXY`；不要因此启用 Windows 全局代理。Caddy 是浏览器访问 Hub 的本机反向代理。需要改变代理地址时先结束现有常驻脚本及 companion，再用本机配置重新启动并复测。
+代理边界：仅给外部 Antigravity companion 及其子进程传入 `HTTP_PROXY`、`HTTPS_PROXY`；不要因此启用 Windows 全局代理。Caddy 是浏览器访问 Hub 的本机反向代理。需要改变代理地址时先结束现有常驻脚本及 companion，再用本机配置重新启动并复测。
+
+更新后若普通 `agy` 会话再次报地区资格 `403`，先核对当前 `agy` 版本、直连与代理下的同一条 CLI 提示，以及 `start_persona.py` 常驻进程和带 `--runtime agy` 的外部 companion 是否仍在。不要只看启动日志中曾出现 `ready`；进程可能随后退出。外部 companion 缺失时，用已有的 `persona` 启动入口恢复，再在 Persona 的普通 `agy` 会话实际收发一次。
+
+Persona v0.12.0 的内置 companion 即使带 `--native-proxy-file` 参数，也不能据此判定 Windows 已走代理：当前 `required-proxy.js` 只在 macOS 支持该设置；文件不存在时直接跳过。2026-12-10 在本机验证 `agy 1.5.27`：清空代理环境变量后返回地区资格 `403`，设置 HTTP(S) 代理后 CLI 返回 `PROXY-OK`；恢复外部 companion 后，Persona 普通 `agy` 会话返回 `PERSONA-AGY-OK`。这些结果只证明该账号、网络和版本的现状，未来更新须重新做直连对照。
 
 本 Skill 的同步入口是仓库的 `scripts/update-personal-skills.ps1`。只有在目标电脑运行该同步脚本后，Codex 才会建立发现目录链接。不要为上传而在当前电脑运行同步。
