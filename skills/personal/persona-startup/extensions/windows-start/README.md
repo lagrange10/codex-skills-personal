@@ -16,3 +16,17 @@
 需要在 Windows 登录时启动，可运行 `python .\start_persona.py --install-autostart`。任务会按当前用户运行，并在启动失败时每隔一分钟重试，最多三次。已有同名任务时，先核对它指向的脚本和配置。搬动目录后也要更新 uTools 和 Windows 任务指向。
 
 验收时先看到 `Persona ready`，再打开网页，从助手发一条测试消息。需要 Agents 时，从侧栏单独创建 Codex 会话并收一条回复。只有配置了 `agy_proxy` 才会启动单独的 Antigravity companion，代理只传给该进程及其子进程。
+
+## 更新 Docker Hub
+
+`update_persona.py` 用同一份本机配置定位 WSL 的 Compose 目录。WSL 中需要 Python 3.10、Docker Compose 和 tar。脚本默认读取 GitHub 的最新稳定版本并和 `.env` 的镜像标签比较，也可以传入指定的稳定版本。
+
+```powershell
+python .\update_persona.py
+python .\update_persona.py --apply
+python .\update_persona.py --apply --version 0.15.0
+```
+
+使用 `--apply` 时，脚本先下载目标镜像，把 PostgreSQL 的逻辑备份和部署文件保存在 WSL 的 `backups/update-*/`，再重建 Persona 的 Docker 服务。Edge 和 Hub 都报告目标版本后才算成功。当前适用的是未处于切换中的蓝槽部署。本机 Windows Link、手机端和 PostgreSQL 镜像各自走自己的更新流程。
+
+如果新版启动失败，脚本会恢复旧的镜像标签并尝试启动旧版。数据库如果已被新版迁移，旧版可能仍无法启动。这时用脚本输出的备份位置处理。 [官方 Docker 更新说明](https://github.com/nwverse/persona/blob/v0.14.0/docs/operations/docker.md#upgrading)

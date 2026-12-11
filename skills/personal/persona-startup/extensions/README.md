@@ -4,7 +4,7 @@
 
 | 目录 | 用途 |
 | --- | --- |
-| [windows-start](windows-start/README.md) | 启动或恢复 WSL Hub、Windows Link、Caddy 网页入口和 herdr。可接入 uTools 或注册 Windows 登录任务。 |
+| [windows-start](windows-start/README.md) | 启动或恢复 WSL Hub、Windows Link、Caddy 和 herdr，也可检查、备份和更新 Docker Hub。 |
 | [proxy-lab](proxy-lab/README.md) | 用 Caddy 验证本机 HTTPS、WebSocket 和 404 响应。 |
 | [persona-ingress](persona-ingress/README.md) | 运行隔离试验用的 TCP 入口，将来源地址传给启用 PROXY 协议的 Hub。 |
 | [notes](notes/文件预览修复范围.md) | 保存文件链接和图片预览问题的复现及验证范围。 |
