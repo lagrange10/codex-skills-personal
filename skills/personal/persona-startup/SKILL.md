@@ -7,6 +7,8 @@ description: 个人 Persona 扩展包。用于在 Windows 上配置、启动和�
 
 扩展的入口见 [extensions/README.md](extensions/README.md)。在目标电脑启动 Persona 时，先检查 Persona、WSL、Link 和本机配置，再按 [Windows 启动说明](extensions/windows-start/README.md)验证。配置文件只保存在目标电脑。
 
+首次安装默认使用安装当时官方发布的最新稳定版本，不把历史验证版本当成安装目标。先查询官方发布信息，按所选版本获取相互兼容的 Hub Compose、镜像和 Windows Link／节点；旧部署模板中的固定镜像标签及版本化下载链接只作历史参考，不能直接用于新装。依赖组件也查询各自的最新稳定版，核验官方清单或摘要后安装；用户明确指定版本时遵从指定版本。无法确认最新稳定版或版本兼容性时报告具体阻塞，不静默回退旧版。记录实际安装版本并完成健康及实际使用验收。
+
 升级 Docker Hub 时，把镜像传输和容器就绪分开验证。拉取过慢时，可导入按官方清单校验过的镜像，再用摘要执行更新。Compose 出现 `has no healthcheck configured` 时，先查实际容器状态和 Edge、Hub 的服务版本。2026-12-11 从 `0.14.0` 升级到 `0.15.0` 时，这两项均在本机复现，修订后的脚本完成了更新。 [升级和恢复步骤](extensions/windows-start/README.md#更新-docker-hub)
 
 验收分层进行：Hub 健康接口；Link connected 和 Node online；Edge 经本机入口与 Codex 助理实际对话；需要 Antigravity 时，在普通 `agy` 会话实际收到回复。独立 CLI 回复不能代替 Persona 会话验收。

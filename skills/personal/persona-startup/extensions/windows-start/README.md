@@ -2,6 +2,8 @@
 
 先安装 Python 3.10 及以上版本、PowerShell 7.4 及以上版本和 Caddy。准备可访问的 WSL Persona Hub，完成 Windows Persona Link 配对。需要终端 Agents 时再安装 Windows 原生版 herdr，需要 Antigravity companion 时再准备 Node.js 和 Antigravity CLI。 [家庭 Docker 部署](../../../../../deployments/persona-home-docker/README.md)
 
+首次部署先查询 Persona 官方最新稳定发行版和该版本的部署说明，使用该版本匹配的 Compose、镜像、Link 和节点，校验官方下载的摘要；不要直接照搬家庭部署模板中固定的历史版本。Caddy、herdr 和 Antigravity CLI 也分别查询官方最新稳定版和兼容要求，按官方发布清单校验后安装。用户指定版本时按指定版本操作；无法核实版本或兼容性时说明阻塞，不自动退回旧版。旧版文档中的版本号和实测记录仅供排障参考。
+
 将 `persona.local.example.json` 复制成此目录的 `persona.local.json`。程序先读取填好的路径，空值使用 PATH 上的程序或系统默认位置。相对路径以 JSON 文件所在目录为基准，支持含空格的目录。也可用 `--config` 或环境变量 `PERSONA_CONFIG` 指向单独保存的 JSON。WSL 内的 `wsl_hub_dir` 填 Linux 绝对路径。
 
 | 配置 | 用途 |
