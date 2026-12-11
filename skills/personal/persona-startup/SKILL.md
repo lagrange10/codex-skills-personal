@@ -11,7 +11,7 @@ description: 个人 Persona 扩展包。用于在 Windows 上配置、启动和�
 
 验收分层进行：Hub 健康接口；Link connected 和 Node online；Edge 经本机入口与 Codex 助理实际对话；需要 Antigravity 时，在普通 `agy` 会话实际收到回复。独立 CLI 回复不能代替 Persona 会话验收。
 
-代理边界：仅给外部 Antigravity companion 及其子进程传入 `HTTP_PROXY`、`HTTPS_PROXY`；不要因此启用 Windows 全局代理。Caddy 是浏览器访问 Hub 的本机反向代理。需要改变代理地址时先结束现有常驻脚本及 companion，再用本机配置重新启动并复测。
+代理边界：仅给外部 Antigravity companion 及其子进程传入 `HTTP_PROXY`、`HTTPS_PROXY`。Caddy 是浏览器访问 Hub 的本机反向代理。换账号时通过官方登录选择本机别名，再用 `--agy-action switch` 重建本启动器管理的 companion。 Windows 上只改 `ANTIGRAVITY_CLI_CONFIG_DIR` 时仍可能读到系统登录，命名配置还需 `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1`。本机使用一个空目录实测了这一区别。 [切换步骤](extensions/windows-start/README.md#切换-antigravity-账号)
 
 更新后若普通 `agy` 会话再次报地区资格 `403`，先核对当前 `agy` 版本、直连与代理下的同一条 CLI 提示，以及 `start_persona.py` 常驻进程和带 `--runtime agy` 的外部 companion 是否仍在。不要只看启动日志中曾出现 `ready`；进程可能随后退出。外部 companion 缺失时，用已有的 `persona` 启动入口恢复，再在 Persona 的普通 `agy` 会话实际收发一次。
 

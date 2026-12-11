@@ -7,5 +7,6 @@
   "agy_bin": "",
   "node_bin": "",
   "agy_proxy": "",
+  "agy_profiles_dir": "",
   "state_dir": ""
 }

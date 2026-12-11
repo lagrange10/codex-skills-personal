@@ -10,12 +10,28 @@
 | `pwsh_bin`、`caddy_bin`、`herdr_bin` | 选择本机可执行文件。 |
 | `state_dir` | 保存证书副本和启动日志。默认为脚本旁的 `.state/`。 |
 | `agy_bin`、`node_bin`、`agy_proxy` | 可选的 Antigravity companion 设置。代理地址只写进本机配置。 |
+| `agy_profiles_dir` | 可选的 Antigravity 账号配置目录，默认为 Windows 用户的 `%LOCALAPPDATA%/PersonaExtensions/agy-accounts`。 |
 
 双击 `Open-Persona.cmd`，或把它添加到 uTools。启动器会从 `PERSONA_PYTHON`、Python Launcher 或 PATH 找到 Python。脚本启动后通过网页健康检查再继续启动 herdr，成功后打开 `http://127.0.0.1:18766/`。要检查服务而不打开网页，可以运行 `Open-Persona.cmd --check`。失败时查看 `startup.log`，Caddy 启动器的输出保存在同目录的 `gateway-startup.log`。
 
 需要在 Windows 登录时启动，可运行 `python .\start_persona.py --install-autostart`。任务会按当前用户运行，并在启动失败时每隔一分钟重试，最多三次。已有同名任务时，先核对它指向的脚本和配置。搬动目录后也要更新 uTools 和 Windows 任务指向。
 
-验收时先看到 `Persona ready`，再打开网页，从助手发一条测试消息。需要 Agents 时，从侧栏单独创建 Codex 会话并收一条回复。只有配置了 `agy_proxy` 才会启动单独的 Antigravity companion，代理只传给该进程及其子进程。
+验收时先看到 `Persona ready`，再打开网页，从助手发一条测试消息。需要 Agents 时，从侧栏单独创建 Codex 会话并收一条回复。配置了 `agy_proxy` 或选择了 Antigravity 账号时，启动器会接入单独的 companion。代理配置传给该进程及其子进程。
+
+## 切换 Antigravity 账号
+
+`shared` 指 Windows 当前的 Antigravity 登录。给其他账号取本机别名，例如 `personal-2`。先用官方 CLI 打开 Google 登录，在浏览器完成授权，再切换。
+
+```powershell
+python .\start_persona.py --agy-action login --agy-profile personal-2
+python .\start_persona.py --agy-action status --agy-profile personal-2
+python .\start_persona.py --agy-action switch --agy-profile personal-2
+python .\start_persona.py --agy-action switch --agy-profile shared
+```
+
+如果配置放在别处，每条命令加同一个 `--config <路径>`。命名账号使用独立配置目录和 CLI 的文件凭据模式。账号文件由官方 CLI 保存，放在本机用户目录。如果旧 companion 仍有 Antigravity 工作进程，等它空闲后再切换。
+
+切换会重启本启动器管理的 Antigravity companion。启动器等它连上 Windows Node 后才记录选择，此后同一份配置会跟随最近的选择。到 Persona「资源 → 订阅额度 → 立即查询/复查」核对账号和更新时间，并新开 Antigravity 会话发一条测试消息。旧额度缓存有自己的更新时间，新会话的收发可以单独验收。
 
 ## 更新 Docker Hub
 

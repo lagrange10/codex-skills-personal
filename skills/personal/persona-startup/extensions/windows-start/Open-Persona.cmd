@@ -4,13 +4,13 @@ title Persona Local Startup
 set "PERSONA_STARTUP=%~dp0start_persona.py"
 
 if defined PERSONA_PYTHON (
-    "%PERSONA_PYTHON%" "%PERSONA_STARTUP%"
+    "%PERSONA_PYTHON%" "%PERSONA_STARTUP%" --once
 ) else (
     where py.exe >nul 2>nul
     if errorlevel 1 (
-        python "%PERSONA_STARTUP%"
+        python "%PERSONA_STARTUP%" --once
     ) else (
-        py -3 "%PERSONA_STARTUP%"
+        py -3 "%PERSONA_STARTUP%" --once
     )
 )
 

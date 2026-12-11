@@ -27,6 +27,7 @@ GATEWAY_SCRIPT = ROOT / "Start-LocalAssistant.ps1"
 TASK_NAME = "Persona Local Stack"
 SERVICES = {"edge", "hub-blue", "manager", "postgres"}
 OPENER = build_opener(ProxyHandler({}))
+AGY_SELECTION = "agy-selected.json"
 
 
 def configured_path(key: str, default: str | None = None) -> Path | None:
@@ -115,13 +116,15 @@ def ensure_link() -> None:
         logging.info("Persona Link and Windows node already online")
         return
     status = link_status()
-    if not status.get("service", {}).get("installed") or not LINK_SERVICE.is_file():
+    running = status.get("running")
+    installed = status.get("service", {}).get("installed")
+    if not running and (not installed or not LINK_SERVICE.is_file()):
         logging.info("Installing the official Persona Link logon task")
         run(str(LINK), "install", timeout=90)
     else:
         logging.info("Starting the official Persona Link task")
         run("schtasks.exe", "/Run", "/TN", "Persona Link", check=False)
-        if status.get("running"):
+        if running:
             run(str(LINK), "reconnect", check=False)
     wait_for("Persona Link and Windows node", link_ready, timeout=60)
 
@@ -223,28 +226,96 @@ def agy_runtime_state() -> dict:
     raise RuntimeError("Persona's built-in Antigravity companion is not ready")
 
 
-def ensure_agy_proxy(proxy_url: str) -> None:
-    parsed = urlsplit(proxy_url)
-    if (parsed.scheme != "http" or not parsed.hostname or not parsed.port
-            or parsed.username or parsed.password or parsed.path not in ("", "/")
-            or parsed.query or parsed.fragment):
-        raise RuntimeError("Antigravity proxy must be an HTTP host:port URL without credentials")
+def agy_profile(value: str) -> str:
+    name = value.lower()
+    if (not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,31}", name)
+            or re.fullmatch(r"con|aux|prn|nul|com[1-9]|lpt[1-9]", name)):
+        raise ValueError("Use an Antigravity profile name with 1–32 letters, digits, underscores or hyphens")
+    return name
+
+
+def agy_environment(proxy_url: str | None, profile: str) -> dict[str, str]:
+    environment = os.environ.copy()
+    if proxy_url:
+        parsed = urlsplit(proxy_url)
+        if (parsed.scheme != "http" or not parsed.hostname or not parsed.port
+                or parsed.username or parsed.password or parsed.path not in ("", "/")
+                or parsed.query or parsed.fragment):
+            raise ValueError("Antigravity proxy must be an HTTP host:port URL without credentials")
+        for name in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"):
+            environment[name] = proxy_url
+        for name in ("NO_PROXY", "no_proxy"):
+            environment[name] = "localhost,127.0.0.1,::1"
+        environment.pop("ALL_PROXY", None)
+        environment.pop("all_proxy", None)
+    environment.pop("ANTIGRAVITY_CLI_CONFIG_DIR", None)
+    environment.pop("AGY_CLI_FORCE_FILE_TOKEN_STORAGE", None)
+    if profile != "shared":
+        profiles = configured_path(
+            "agy_profiles_dir", str(Path(os.environ["LOCALAPPDATA"]) / "PersonaExtensions/agy-accounts")
+        )
+        profile_dir = profiles / profile
+        profile_dir.mkdir(parents=True, exist_ok=True)
+        environment["ANTIGRAVITY_CLI_CONFIG_DIR"] = str(profile_dir)
+        environment["AGY_CLI_FORCE_FILE_TOKEN_STORAGE"] = "1"
+    temp = STATE / "agy-tmp"
+    temp.mkdir(parents=True, exist_ok=True)
+    environment["TEMP"] = str(temp)
+    environment["TMP"] = str(temp)
+    return environment
+
+
+def agy_account_command(action: str, proxy_url: str | None, profile: str) -> int:
+    agy = configured_path("agy_bin", shutil.which("agy"))
+    if not agy or not agy.is_file():
+        raise RuntimeError("Antigravity CLI is missing. Set agy_bin in the local configuration.")
+    args = ["login"] if action == "login" else ["login", "--status"]
+    return subprocess.run([str(agy), *args], env=agy_environment(proxy_url, profile)).returncode
+
+
+def stop_managed_companion(pid: int) -> None:
+    powershell = Path(os.environ["WINDIR"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+    command = (
+        "$ErrorActionPreference='Stop'; "
+        f"$target=Get-CimInstance Win32_Process -Filter 'ProcessId={pid}'; "
+        "if (!$target) { exit 0 }; "
+        "if ($target.Name -ne 'node.exe' -or $target.CommandLine -notmatch 'companion\\.mjs.*--runtime\\s+agy(?:\\s|$)') "
+        "{ throw 'Process no longer matches the Antigravity companion' }; "
+        f"if (Get-CimInstance Win32_Process -Filter 'ParentProcessId={pid} AND Name=\"agy.exe\"') "
+        "{ throw 'Antigravity still has an active worker. Close the session or wait for it to go idle.' }; "
+        f"Stop-Process -Id {pid} -ErrorAction Stop"
+    )
+    run(str(powershell), "-NoProfile", "-Command", command)
+    wait_for("Previous Antigravity companion stopped", lambda: pid not in agy_proxy_processes(), timeout=12)
+
+
+def ensure_agy_proxy(proxy_url: str | None, profile: str = "shared", switch: bool = False) -> None:
     agy = configured_path("agy_bin", shutil.which("agy"))
     node = configured_path("node_bin", shutil.which("node"))
     if not agy or not agy.is_file() or not node or not node.is_file():
         raise RuntimeError("Antigravity CLI or Node.js is missing")
     marker = STATE / "agy-managed.json"
-    fingerprint = hashlib.sha256(proxy_url.encode("utf-8")).hexdigest()
+    fingerprint = hashlib.sha256((proxy_url or "").encode("utf-8")).hexdigest()
+    environment = agy_environment(proxy_url, profile)
+    if profile != "shared":
+        status = subprocess.run([str(agy), "login", "--status"], env=environment,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20)
+        if status.returncode != 0:
+            raise RuntimeError(f"Antigravity profile {profile!r} is signed out. Run --agy-action login first.")
     active = agy_proxy_processes()
     if active:
         try:
             saved = json.loads(marker.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             saved = {}
-        if len(active) == 1 and saved == {"pid": active[0], "proxy_hash": fingerprint}:
+        if (len(active) == 1 and saved.get("pid") == active[0]
+                and saved.get("proxy_hash") == fingerprint and saved.get("profile", "shared") == profile
+                and not switch):
             logging.info("Proxied Antigravity companion already running")
             return
-        raise RuntimeError("An external Antigravity companion is already running with unknown settings")
+        if not switch or len(active) != 1 or saved.get("pid") != active[0]:
+            raise RuntimeError("An external Antigravity companion is running. Confirm that this launcher owns it.")
+        stop_managed_companion(active[0])
 
     state = None
     for _ in range(45):
@@ -255,14 +326,7 @@ def ensure_agy_proxy(proxy_url: str) -> None:
             time.sleep(1)
     if state is None:
         raise RuntimeError("Persona's built-in Antigravity companion did not appear")
-    environment = os.environ.copy()
-    for name in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"):
-        environment[name] = proxy_url
-    for name in ("NO_PROXY", "no_proxy"):
-        environment[name] = "localhost,127.0.0.1,::1"
-    environment.pop("ALL_PROXY", None)
-    environment.pop("all_proxy", None)
-    logging.info("Starting proxied Antigravity companion")
+    logging.info("Starting Antigravity companion for profile %s", profile)
     log_path = STATE / "agy-managed.log"
     start_at = log_path.stat().st_size if log_path.exists() else 0
     with log_path.open("a", encoding="utf-8") as output:
@@ -274,7 +338,6 @@ def ensure_agy_proxy(proxy_url: str) -> None:
             stdout=output, stderr=subprocess.STDOUT,
             creationflags=subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP,
         )
-    marker.write_text(json.dumps({"pid": process.pid, "proxy_hash": fingerprint}), encoding="utf-8")
     def connected() -> bool:
         if process.poll() is not None:
             raise RuntimeError("Antigravity companion exited before connecting to Persona")
@@ -282,7 +345,13 @@ def ensure_agy_proxy(proxy_url: str) -> None:
             log_file.seek(start_at)
             return b"connected to the node" in log_file.read()
 
-    wait_for("Proxied Antigravity companion", connected, timeout=20)
+    try:
+        wait_for("Antigravity companion", connected, timeout=20)
+    except (OSError, RuntimeError):
+        if process.poll() is None:
+            process.terminate()
+        raise
+    marker.write_text(json.dumps({"pid": process.pid, "proxy_hash": fingerprint, "profile": profile}), encoding="utf-8")
 
 
 def install_autostart() -> None:
@@ -327,9 +396,19 @@ def main() -> int:
                         help="register a per-user task for every Windows sign-in")
     parser.add_argument("--agy-proxy", metavar="HTTP_URL",
                         help="use this HTTP proxy only for a separate Antigravity companion")
-    parser.add_argument("--resident", action="store_true",
-                        help="stay running to keep child processes alive after startup")
+    parser.add_argument("--agy-action", choices=("status", "login", "switch"),
+                        help="check, sign in to, or activate an Antigravity account")
+    parser.add_argument("--agy-profile", type=agy_profile,
+                        help="local Antigravity profile name, or 'shared' for the Windows sign-in")
+    lifetime = parser.add_mutually_exclusive_group()
+    lifetime.add_argument("--resident", action="store_true",
+                          help="stay running to keep child processes alive after startup")
+    lifetime.add_argument("--once", action="store_true", help="exit after checking and starting the services")
     args = parser.parse_args()
+    if args.agy_action in ("login", "switch") and not args.agy_profile:
+        parser.error("--agy-action login or switch requires --agy-profile")
+    if args.agy_action and args.resident:
+        parser.error("--agy-action runs once and cannot be combined with --resident")
     try:
         if args.config:
             CONFIG_PATH = args.config.expanduser().resolve(strict=True)
@@ -343,7 +422,8 @@ def main() -> int:
         print(f"Persona configuration failed: {error}", file=sys.stderr)
         return 1
     args.agy_proxy = args.agy_proxy or CONFIG.get("agy_proxy")
-    args.resident = args.resident or bool(args.agy_proxy)
+    selection = STATE / AGY_SELECTION
+    args.resident = not args.once and (args.resident or (bool(args.agy_proxy) and not args.agy_action))
     logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s %(levelname)s %(message)s",
@@ -351,6 +431,10 @@ def main() -> int:
                   logging.StreamHandler()],
     )
     try:
+        saved_profile = agy_profile(selection.read_text(encoding="utf-8").strip()) if selection.is_file() else None
+        selected_profile = args.agy_profile or saved_profile or "shared"
+        if args.agy_action in ("status", "login"):
+            return agy_account_command(args.agy_action, args.agy_proxy, selected_profile)
         if args.install_autostart:
             install_autostart()
             return 0
@@ -369,7 +453,9 @@ def main() -> int:
                     saved = {}
                 requested_hash = (hashlib.sha256(args.agy_proxy.encode("utf-8")).hexdigest()
                                   if args.agy_proxy else None)
-                if requested_hash and saved.get("proxy_hash") == requested_hash:
+                if (requested_hash and saved.get("proxy_hash") == requested_hash
+                        and saved.get("profile", "shared") == selected_profile
+                        and saved.get("pid") in agy_proxy_processes()):
                     logging.info("Persona is already running with the requested Antigravity proxy")
                     return 0
                 if args.agy_proxy:
@@ -386,16 +472,22 @@ def main() -> int:
             if kernel.WaitForSingleObject(startup_lock, 360_000) not in (0, 0x80):
                 raise RuntimeError("Another Persona startup did not finish within six minutes")
             try:
+                saved_profile = agy_profile(selection.read_text(encoding="utf-8").strip()) if selection.is_file() else None
+                selected_profile = args.agy_profile or saved_profile or "shared"
                 ensure_hub()
                 ensure_link()
                 ensure_gateway()
                 ensure_herdr()
+                if args.agy_proxy or args.agy_profile or saved_profile or args.agy_action == "switch":
+                    ensure_agy_proxy(args.agy_proxy, selected_profile, switch=args.agy_action == "switch")
+                    if args.agy_action == "switch":
+                        temporary_selection = selection.with_suffix(".tmp")
+                        temporary_selection.write_text(selected_profile, encoding="utf-8")
+                        temporary_selection.replace(selection)
             finally:
                 kernel.ReleaseMutex(startup_lock)
         finally:
             kernel.CloseHandle(startup_lock)
-        if args.agy_proxy:
-            ensure_agy_proxy(args.agy_proxy)
         logging.info("Persona ready: http://127.0.0.1:18766/")
         if args.resident:
             logging.info("Resident mode active")
