@@ -27,6 +27,13 @@ python .\update_persona.py --apply
 python .\update_persona.py --apply --version 0.15.0
 ```
 
-使用 `--apply` 时，脚本先下载目标镜像，把 PostgreSQL 的逻辑备份和部署文件保存在 WSL 的 `backups/update-*/`，再重建 Persona 的 Docker 服务。Edge 和 Hub 都报告目标版本后才算成功。当前适用的是未处于切换中的蓝槽部署。本机 Windows Link、手机端和 PostgreSQL 镜像各自走自己的更新流程。
+使用 `--apply` 时，脚本先准备目标镜像，把 PostgreSQL 的逻辑备份和部署文件保存在 WSL 的 `backups/update-*/`，再重建 Persona 的 Docker 服务。Edge、Hub 和 Manager 都要处于运行状态，Edge 和 Hub 还须报告目标版本。官方 Compose 的部分服务没有定义容器健康检查，因此脚本自行确认这些条件。当前适用的是未处于切换中的蓝槽部署。Windows Link、手机端和 PostgreSQL 镜像各自走自己的更新流程。
+
+镜像拉取默认最多等待 30 分钟。慢速网络可以延长等待时间。如果 Windows 下载更快，可在那里下载官方镜像归档，按发布清单核对 SHA-256 后导入 WSL 的 Docker。把已验证的镜像摘要交给 `--local-image-digest`，脚本会核对当前标签对应的镜像再升级。导入单架构归档后与重新从注册表拉取后的摘要可能不同，应使用与 Docker 当前镜像标识或仓库摘要匹配、且已经验证的值。
+
+```powershell
+python .\update_persona.py --apply --pull-timeout 3600
+python .\update_persona.py --apply --version 0.15.0 --local-image-digest $verifiedDigest
+```
 
 如果新版启动失败，脚本会恢复旧的镜像标签并尝试启动旧版。数据库如果已被新版迁移，旧版可能仍无法启动。这时用脚本输出的备份位置处理。 [官方 Docker 更新说明](https://github.com/nwverse/persona/blob/v0.14.0/docs/operations/docker.md#upgrading)

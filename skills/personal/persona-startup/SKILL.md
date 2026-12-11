@@ -7,6 +7,8 @@ description: 个人 Persona 扩展包。用于在 Windows 上配置、启动和�
 
 扩展的入口见 [extensions/README.md](extensions/README.md)。在目标电脑启动 Persona 时，先检查 Persona、WSL、Link 和本机配置，再按 [Windows 启动说明](extensions/windows-start/README.md)验证。配置文件只保存在目标电脑。
 
+升级 Docker Hub 时，把镜像传输和容器就绪分开验证。拉取过慢时，可导入按官方清单校验过的镜像，再用摘要执行更新。Compose 出现 `has no healthcheck configured` 时，先查实际容器状态和 Edge、Hub 的服务版本。2026-12-11 从 `0.14.0` 升级到 `0.15.0` 时，这两项均在本机复现，修订后的脚本完成了更新。 [升级和恢复步骤](extensions/windows-start/README.md#更新-docker-hub)
+
 验收分层进行：Hub 健康接口；Link connected 和 Node online；Edge 经本机入口与 Codex 助理实际对话；需要 Antigravity 时，在普通 `agy` 会话实际收到回复。独立 CLI 回复不能代替 Persona 会话验收。
 
 代理边界：仅给外部 Antigravity companion 及其子进程传入 `HTTP_PROXY`、`HTTPS_PROXY`；不要因此启用 Windows 全局代理。Caddy 是浏览器访问 Hub 的本机反向代理。需要改变代理地址时先结束现有常驻脚本及 companion，再用本机配置重新启动并复测。

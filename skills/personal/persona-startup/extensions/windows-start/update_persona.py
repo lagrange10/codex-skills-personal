@@ -17,6 +17,7 @@ IMAGE = "ghcr.io/nwverse/persona"
 RELEASE_API = "https://api.github.com/repos/nwverse/persona/releases/latest"
 VERSION = re.compile(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)")
 PIN = re.compile(rb"(?m)^PERSONA_IMAGE=ghcr\.io/nwverse/persona:([0-9.]+)\r?$")
+SHA256 = re.compile(r"sha256:[0-9a-f]{64}")
 SERVICES = ("edge", "hub-blue", "manager")
 
 
@@ -50,6 +51,20 @@ def verify_compose_images(image: str) -> None:
             raise RuntimeError(f"Compose service {name} does not use {image}. Check its image overrides.")
 
 
+def prepare_image(image: str, pull_timeout: int, local_image_digest: str | None) -> None:
+    if not local_image_digest:
+        print(f"Pulling {image} (timeout {pull_timeout} seconds).", flush=True)
+        subprocess.run(["docker", "pull", image], check=True, timeout=pull_timeout)
+        return
+
+    result = subprocess.check_output(["docker", "image", "inspect", image], timeout=30)
+    metadata, = json.loads(result)
+    manifest_ref = f"{IMAGE}@{local_image_digest}"
+    if local_image_digest != metadata.get("Id") and manifest_ref not in (metadata.get("RepoDigests") or []):
+        raise RuntimeError(f"The local image {image} does not match {local_image_digest}")
+    print(f"Using verified local image {image}.", flush=True)
+
+
 def hub_status() -> tuple[str, str]:
     status = compose("exec", "-T", "edge", "personad", "hub", "switch", "--status", capture=True, timeout=12).stdout
     edge = re.search(r"\bedge (\d+\.\d+\.\d+)\b", status)
@@ -60,17 +75,17 @@ def hub_status() -> tuple[str, str]:
 
 
 def recreate(version: str) -> None:
-    compose("up", "-d", "--no-deps", "--wait", "--wait-timeout", "120", "--pull", "never",
-            *SERVICES, timeout=180)
-    deadline = time.monotonic() + 45
+    compose("up", "-d", "--no-deps", "--pull", "never", *SERVICES, timeout=180)
+    deadline = time.monotonic() + 120
     while time.monotonic() < deadline:
         try:
-            if hub_status() == (version, version):
+            running = compose("ps", "--services", "--status", "running", capture=True, timeout=12)
+            if set(SERVICES).issubset(running.stdout.splitlines()) and hub_status() == (version, version):
                 return
         except (RuntimeError, subprocess.SubprocessError):
             pass
         time.sleep(2)
-    raise RuntimeError(f"Edge and Hub did not both report {version}")
+    raise RuntimeError(f"Persona services did not come online with Edge and Hub serving {version}")
 
 
 def update_env(content: bytes) -> None:
@@ -104,7 +119,7 @@ def backup_deployment() -> Path:
     return backup
 
 
-def update_in_wsl(target: str, apply: bool) -> None:
+def update_in_wsl(target: str, apply: bool, pull_timeout: int, local_image_digest: str | None) -> None:
     if apply:
         import fcntl
 
@@ -113,12 +128,12 @@ def update_in_wsl(target: str, apply: bool) -> None:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError as error:
                 raise RuntimeError("A Persona update is already running") from error
-            update_deployment(target, apply)
+            update_deployment(target, apply, pull_timeout, local_image_digest)
     else:
-        update_deployment(target, apply)
+        update_deployment(target, apply, pull_timeout, local_image_digest)
 
 
-def update_deployment(target: str, apply: bool) -> None:
+def update_deployment(target: str, apply: bool, pull_timeout: int, local_image_digest: str | None) -> None:
     content = Path(".env").read_bytes()
     pins = list(PIN.finditer(content))
     if len(pins) != 1:
@@ -143,7 +158,7 @@ def update_deployment(target: str, apply: bool) -> None:
     verify_compose_images(old_image)
     if hub_status() != (current, current):
         raise RuntimeError("The running Edge and Hub must match the pinned version before updating")
-    subprocess.run(["docker", "pull", new_image], check=True, timeout=600)
+    prepare_image(new_image, pull_timeout, local_image_digest)
     backup = backup_deployment()
     print(f"Backup saved to {backup.resolve()}", flush=True)
     update_env(content[:pin.start(1)] + target.encode("ascii") + content[pin.end(1):])
@@ -174,9 +189,12 @@ def run_from_windows(args: argparse.Namespace, target: str) -> int:
     hub_dir = config.get("wsl_hub_dir", "/opt/persona-hub")
     if not isinstance(distro, str) or not distro.strip() or not isinstance(hub_dir, str) or not PurePosixPath(hub_dir).is_absolute():
         raise ValueError("Configure wsl_distro and an absolute Linux wsl_hub_dir")
-    command = ["wsl.exe", "-d", distro, "-u", "root", "--cd", hub_dir, "--exec", "python3", "-", "--version", target]
+    command = ["wsl.exe", "-d", distro, "-u", "root", "--cd", hub_dir, "--exec", "python3", "-",
+               "--version", target, "--pull-timeout", str(args.pull_timeout)]
     if args.apply:
         command.append("--apply")
+    if args.local_image_digest:
+        command += ["--local-image-digest", args.local_image_digest]
     return subprocess.run(command, input=script.read_bytes()).returncode
 
 
@@ -184,15 +202,21 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--version", help="Stable target version. Defaults to the latest GitHub release.")
     parser.add_argument("--apply", action="store_true", help="Back up, replace Docker containers, and verify the new version.")
+    parser.add_argument("--pull-timeout", type=int, default=1800, help="Maximum image pull duration in seconds.")
+    parser.add_argument("--local-image-digest", help="Use an already loaded image with this verified sha256 digest.")
     parser.add_argument("--config", type=Path, default=os.environ.get("PERSONA_CONFIG") or None,
                         help="Windows launcher configuration (also set by PERSONA_CONFIG)")
     args = parser.parse_args()
+    if args.pull_timeout <= 0:
+        parser.error("--pull-timeout must be positive")
+    if args.local_image_digest and not SHA256.fullmatch(args.local_image_digest):
+        parser.error("--local-image-digest must be sha256: followed by 64 lowercase hexadecimal digits")
     try:
         target = args.version or release_version()
         version_tuple(target)
         if os.name == "nt":
             return run_from_windows(args, target)
-        update_in_wsl(target, args.apply)
+        update_in_wsl(target, args.apply, args.pull_timeout, args.local_image_digest)
         return 0
     except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as error:
         print(f"Persona update failed: {error}", file=sys.stderr)
