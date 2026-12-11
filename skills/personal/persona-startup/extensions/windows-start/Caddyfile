@@ -1,0 +1,23 @@
+{
+	admin off
+}
+http://127.0.0.1:18766 {
+	bind 127.0.0.1
+
+	@crossSite {
+		path /api/*
+		header Sec-Fetch-Site cross-site
+	}
+	handle @crossSite {
+		respond 403
+	}
+
+	handle {
+		reverse_proxy https://127.0.0.1:18662 {
+			transport http {
+				tls_server_name {$PERSONA_HUB_TLS_NAME}
+				tls_trust_pool file "{$PERSONA_HUB_CERT_PATH}"
+			}
+		}
+	}
+}

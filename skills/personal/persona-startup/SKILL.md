@@ -1,11 +1,11 @@
 ---
 name: persona-startup
-description: 在 Windows 上配置、启动和排查 Persona Hub、Link、网页入口及 Antigravity 独立代理；用于一键启动、更新后代理失效或跨电脑恢复 Persona。
+description: 个人 Persona 扩展包。用于在 Windows 上配置、启动和恢复 Persona，验证本机 HTTPS 与 WebSocket 转发，调试隔离 Hub 的 TCP 入口，或查阅文件预览排障记录。
 ---
 
-# Persona Windows 启动
+# 个人 Persona 扩展包
 
-使用仓库的 [启动模板](../../../deployments/persona-windows-start/README.md)和同目录脚本。先检查目标电脑的 Persona/WSL/Link 安装、`persona.local.json` 与当前运行状态，再执行或修复启动。配置文件只保存在目标电脑，不提交代理地址或凭据。
+扩展的入口见 [extensions/README.md](extensions/README.md)。在目标电脑启动 Persona 时，先检查 Persona、WSL、Link 和本机配置，再按 [Windows 启动说明](extensions/windows-start/README.md)验证。配置文件只保存在目标电脑。
 
 验收分层进行：Hub 健康接口；Link connected 和 Node online；Edge 经本机入口与 Codex 助理实际对话；需要 Antigravity 时，在普通 `agy` 会话实际收到回复。独立 CLI 回复不能代替 Persona 会话验收。
 

@@ -1,0 +1,11 @@
+{
+  "wsl_distro": "PersonaHub",
+  "wsl_hub_dir": "/opt/persona-hub",
+  "caddy_bin": "",
+  "pwsh_bin": "",
+  "herdr_bin": "",
+  "agy_bin": "",
+  "node_bin": "",
+  "agy_proxy": "",
+  "state_dir": ""
+}

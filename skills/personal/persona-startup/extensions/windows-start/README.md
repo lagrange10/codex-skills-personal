@@ -1,0 +1,18 @@
+# Windows 一键启动 Persona
+
+先安装 Python 3.10 及以上版本、PowerShell 7.4 及以上版本和 Caddy。准备可访问的 WSL Persona Hub，完成 Windows Persona Link 配对。需要终端 Agents 时再安装 Windows 原生版 herdr，需要 Antigravity companion 时再准备 Node.js 和 Antigravity CLI。 [家庭 Docker 部署](../../../../../deployments/persona-home-docker/README.md)
+
+将 `persona.local.example.json` 复制成此目录的 `persona.local.json`。程序先读取填好的路径，空值使用 PATH 上的程序或系统默认位置。相对路径以 JSON 文件所在目录为基准，支持含空格的目录。也可用 `--config` 或环境变量 `PERSONA_CONFIG` 指向单独保存的 JSON。WSL 内的 `wsl_hub_dir` 填 Linux 绝对路径。
+
+| 配置 | 用途 |
+| --- | --- |
+| `wsl_distro`、`wsl_hub_dir` | 选择 WSL 发行版和运行官方 Compose 的目录。 |
+| `pwsh_bin`、`caddy_bin`、`herdr_bin` | 选择本机可执行文件。 |
+| `state_dir` | 保存证书副本和启动日志。默认为脚本旁的 `.state/`。 |
+| `agy_bin`、`node_bin`、`agy_proxy` | 可选的 Antigravity companion 设置。代理地址只写进本机配置。 |
+
+双击 `Open-Persona.cmd`，或把它添加到 uTools。启动器会从 `PERSONA_PYTHON`、Python Launcher 或 PATH 找到 Python。脚本启动后通过网页健康检查再继续启动 herdr，成功后打开 `http://127.0.0.1:18766/`。要检查服务而不打开网页，可以运行 `Open-Persona.cmd --check`。失败时查看 `startup.log`，Caddy 启动器的输出保存在同目录的 `gateway-startup.log`。
+
+需要在 Windows 登录时启动，可运行 `python .\start_persona.py --install-autostart`。任务会按当前用户运行，并在启动失败时每隔一分钟重试，最多三次。已有同名任务时，先核对它指向的脚本和配置。搬动目录后也要更新 uTools 和 Windows 任务指向。
+
+验收时先看到 `Persona ready`，再打开网页，从助手发一条测试消息。需要 Agents 时，从侧栏单独创建 Codex 会话并收一条回复。只有配置了 `agy_proxy` 才会启动单独的 Antigravity companion，代理只传给该进程及其子进程。
