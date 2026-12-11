@@ -22,6 +22,10 @@
 
 验收时先看到 `Persona ready`，再打开网页，从助手发一条测试消息。需要 Agents 时，从侧栏单独创建 Codex 会话并收一条回复。配置了 `agy_proxy` 或选择了 Antigravity 账号时，启动器会接入单独的 companion。代理配置传给该进程及其子进程。
 
+有指定代理出口地区的要求时，在实际会话期间核对代理控制器中相关目标的活动连接及其节点链，并单独验证出口地区；代理环境变量、一次 IP 定位或 `ready` 日志本身不能证明全部请求始终走指定地区。检查节点重启、账号切换期间是否短暂启动内置 companion：2026-12-11 本机重启节点后，内置 companion 先启动，外部 companion 随后接管；前者的代理路由未验证。不得据此声称整个启动过程都符合指定地区要求，也不得为诊断违反用户禁止直连的约束。[v0.15.0 节点源码](https://github.com/nwverse/persona/blob/v0.15.0/server/internal/node/agybridge.go)
+
+在 Windows 上将 WSL 主数据放到指定盘时，分别核对发行版虚拟磁盘、Docker 数据及安装下载缓存的实际位置；`wsl --install --location` 指定发行版目录，不代表系统组件或下载临时文件完全不占 C 盘。2026-12-11 的一次安装中，指定非系统盘后 C 盘可用空间仍减少，具体来源未确认；改从官方源下载并校验根文件系统后导入，虚拟磁盘位于指定盘。不要据此推断每次安装都会产生相同占用。[WSL 命令参考](https://learn.microsoft.com/en-us/windows/wsl/basic-commands)
+
 ## 切换 Antigravity 账号
 
 `shared` 指 Windows 当前的 Antigravity 登录。给其他账号取本机别名，例如 `personal-2`。先用官方 CLI 打开 Google 登录，在浏览器完成授权，再切换。

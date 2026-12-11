@@ -19,8 +19,8 @@ description: 个人 Persona 扩展包。用于在 Windows 上配置、启动和�
 
 如果 Persona 使用 `shared`，而用户希望它和 VS Code 的 Google Antigravity 使用同一个账号，可用 VS Code 插件启动的 `agy.exe` 执行官方 `login`，在浏览器为目标账号登录。2026-12-11 在 Windows 上实测，插件的 CLI（1.5.29）和 Persona 的 `shared` 随后读到同一个账号，Persona 的订阅额度出现新采样，VS Code 插件稍后也更新了登录记录，无需重载窗口。验收时用 `login --status` 核对 CLI，再核对 Persona 的额度页和插件的账号。插件界面短时间内可能还显示上一次的登录。命名配置仍按上面的独立账号流程切换。
 
-更新后若普通 `agy` 会话再次报地区资格 `403`，先核对当前 `agy` 版本、直连与代理下的同一条 CLI 提示，以及 `start_persona.py` 常驻进程和带 `--runtime agy` 的外部 companion 是否仍在。不要只看启动日志中曾出现 `ready`；进程可能随后退出。外部 companion 缺失时，用已有的 `persona` 启动入口恢复，再在 Persona 的普通 `agy` 会话实际收发一次。
+更新后若普通 `agy` 会话再次报地区资格 `403`，先核对当前 `agy` 版本、代理路由、`start_persona.py` 常驻进程和带 `--runtime agy` 的外部 companion 是否仍在。只有用户允许直连时才做直连对照；用户要求所有 Gemini 请求走代理时不得为诊断发起直连。不要只看启动日志中曾出现 `ready`；进程可能随后退出。外部 companion 缺失时，用已有的 `persona` 启动入口恢复，再在 Persona 的普通 `agy` 会话实际收发一次。
 
-Persona v0.12.0 的内置 companion 即使带 `--native-proxy-file` 参数，也不能据此判定 Windows 已走代理：当前 `required-proxy.js` 只在 macOS 支持该设置；文件不存在时直接跳过。2026-12-10 在本机验证 `agy 1.5.27`：清空代理环境变量后返回地区资格 `403`，设置 HTTP(S) 代理后 CLI 返回 `PROXY-OK`；恢复外部 companion 后，Persona 普通 `agy` 会话返回 `PERSONA-AGY-OK`。这些结果只证明该账号、网络和版本的现状，未来更新须重新做直连对照。
+Persona v0.12.0 的内置 companion 即使带 `--native-proxy-file` 参数，也不能据此判定 Windows 已走代理：当时的 `required-proxy.js` 只在 macOS 支持该设置；文件不存在时直接跳过。2026-12-10 曾在允许直连的环境中验证 CLI 和 Persona 会话；这不构成未来版本或其他网络的保证。按用户代理约束验证当前实际连接，不默认做直连对照。
 
 本 Skill 的同步入口是仓库的 `scripts/update-personal-skills.ps1`。只有在目标电脑运行该同步脚本后，Codex 才会建立发现目录链接。不要为上传而在当前电脑运行同步。
