@@ -14,6 +14,8 @@
 | `agy_bin`、`node_bin`、`agy_proxy` | 可选的 Antigravity companion 设置。代理地址只写进本机配置。 |
 | `agy_profiles_dir` | 可选的 Antigravity 账号配置目录，默认为 Windows 用户的 `%LOCALAPPDATA%/PersonaExtensions/agy-accounts`。 |
 
+`agy_bin` 只供启动器使用，不会自动修改 Persona Link 或节点的 PATH。若找不到内置 companion，先分别确认 CLI 路径、节点进程可见的 PATH、Node.js 和节点日志；源码中的查找规则与当前实际运行版本要分别核验。可运行 `python .\start_persona.py --config <配置路径> --add-agy-to-user-path` 将 CLI 所在目录追加到当前用户 PATH；命令保留原条目并避免重复，不会重启服务。已运行的 Link 和节点不会自动继承新环境，应等任务空闲后按实际启动方式刷新环境并重启，再验证节点发现 CLI、companion 连接和真实会话。PATH 配置不等于代理出口验证。
+
 双击 `Open-Persona.cmd`，或把它添加到 uTools。启动器会从 `PERSONA_PYTHON`、Python Launcher 或 PATH 找到 Python。脚本启动后通过网页健康检查再继续启动 herdr，成功后打开 `http://127.0.0.1:18766/`。要检查服务而不打开网页，可以运行 `Open-Persona.cmd --check`。失败时查看 `startup.log`，Caddy 启动器的输出保存在同目录的 `gateway-startup.log`。
 
 需要在 Windows 登录时启动，可运行 `python .\start_persona.py --install-autostart`。任务会按当前用户运行，并在启动失败时每隔一分钟重试，最多三次。已有同名任务时，先核对它指向的脚本和配置。搬动目录后也要更新 uTools 和 Windows 任务指向。

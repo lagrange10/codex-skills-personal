@@ -273,6 +273,32 @@ def agy_account_command(action: str, proxy_url: str | None, profile: str) -> int
     return subprocess.run([str(agy), *args], env=agy_environment(proxy_url, profile)).returncode
 
 
+def add_agy_to_user_path() -> bool:
+    """Add the configured CLI directory to the Windows user PATH without replacing entries."""
+    import winreg
+    agy = configured_path("agy_bin", shutil.which("agy"))
+    if not agy or not agy.is_file() or agy.name.lower() != "agy.exe":
+        raise RuntimeError("找不到 agy.exe；请先在配置文件中设置有效的 agy_bin。")
+    target = str(agy.parent)
+    def normalized(value: str) -> str:
+        return os.path.normcase(os.path.normpath(os.path.expandvars(value.strip().strip('"'))))
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment", 0,
+                        winreg.KEY_QUERY_VALUE | winreg.KEY_SET_VALUE) as key:
+        try:
+            current, value_type = winreg.QueryValueEx(key, "Path")
+        except FileNotFoundError:
+            current, value_type = "", winreg.REG_EXPAND_SZ
+        if not isinstance(current, str) or value_type not in (winreg.REG_SZ, winreg.REG_EXPAND_SZ):
+            raise RuntimeError("用户 PATH 不是字符串；未修改，请检查 Windows 环境变量。")
+        if any(normalized(item) == normalized(target) for item in current.split(";") if item.strip()):
+            logging.info("agy 目录已存在于用户 PATH：%s", target)
+            return False
+        updated = current.rstrip(";") + (";" if current.rstrip(";") else "") + target
+        winreg.SetValueEx(key, "Path", 0, value_type, updated)
+    logging.info("已将 %s 加入用户 PATH；已运行的 Persona Link/节点不会自动继承，需空闲时重启并验证。", target)
+    return True
+
+
 def stop_managed_companion(pid: int) -> None:
     powershell = Path(os.environ["WINDIR"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
     command = (
@@ -325,7 +351,12 @@ def ensure_agy_proxy(proxy_url: str | None, profile: str = "shared", switch: boo
         except RuntimeError:
             time.sleep(1)
     if state is None:
-        raise RuntimeError("Persona's built-in Antigravity companion did not appear")
+        raise RuntimeError(
+            "未发现 Persona 内置 Antigravity companion。启动器找到的 agy_bin "
+            f"为 {agy}，但 Persona 节点有独立的 PATH；请检查节点是否能发现该程序、"
+            "Node.js 和节点日志。可运行 --add-agy-to-user-path 加入用户 PATH，"
+            "再在节点空闲时重启 Persona Link 并确认节点实际发现；不要据此认定代理已生效。"
+        )
     logging.info("Starting Antigravity companion for profile %s", profile)
     log_path = STATE / "agy-managed.log"
     start_at = log_path.stat().st_size if log_path.exists() else 0
@@ -394,6 +425,8 @@ def main() -> int:
                         help="path to the local configuration JSON, also set by PERSONA_CONFIG")
     parser.add_argument("--install-autostart", action="store_true",
                         help="register a per-user task for every Windows sign-in")
+    parser.add_argument("--add-agy-to-user-path", action="store_true",
+                        help="将配置的 agy.exe 目录添加到 Windows 用户 PATH，不重启运行中的节点")
     parser.add_argument("--agy-proxy", metavar="HTTP_URL",
                         help="use this HTTP proxy only for a separate Antigravity companion")
     parser.add_argument("--agy-action", choices=("status", "login", "switch"),
@@ -431,6 +464,9 @@ def main() -> int:
                   logging.StreamHandler()],
     )
     try:
+        if args.add_agy_to_user_path:
+            add_agy_to_user_path()
+            return 0
         saved_profile = agy_profile(selection.read_text(encoding="utf-8").strip()) if selection.is_file() else None
         selected_profile = args.agy_profile or saved_profile or "shared"
         if args.agy_action in ("status", "login"):
