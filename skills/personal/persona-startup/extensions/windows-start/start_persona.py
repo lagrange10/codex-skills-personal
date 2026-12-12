@@ -30,7 +30,6 @@ LINK = Path.home() / ".persona" / "bin" / "persona-link.exe"
 LINK_SERVICE = LINK.with_name("persona-link-service.exe")
 GATEWAY_SCRIPT = ROOT / "Start-LocalAssistant.ps1"
 TASK_NAME = "Persona Local Stack"
-SERVICES = {"edge", "hub-blue", "manager", "postgres"}
 OPENER = build_opener(ProxyHandler({}))
 AGY_SELECTION = "agy-selected.json"
 
@@ -84,9 +83,16 @@ def wait_for(label: str, probe, timeout: int = 45) -> None:
 
 def hub_services_ready() -> bool:
     hub_dir = shlex.quote(CONFIG.get("wsl_hub_dir", "/opt/persona-hub"))
-    result = wsl(f"cd {hub_dir} && docker compose ps --services --status running", check=False)
     configured = CONFIG.get("required_services", "")
-    required = {name.strip() for name in configured.split(",") if name.strip()} or SERVICES
+    required = {name.strip() for name in configured.split(",") if name.strip()}
+    if not required:
+        composition = wsl(f"cd {hub_dir} && docker compose config --services", check=False)
+        if composition.returncode != 0:
+            return False
+        required = {name.strip() for name in composition.stdout.splitlines() if name.strip()}
+    if not required:
+        return False
+    result = wsl(f"cd {hub_dir} && docker compose ps --services --status running", check=False)
     return result.returncode == 0 and required.issubset(set(result.stdout.splitlines()))
 
 

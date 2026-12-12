@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -70,6 +71,19 @@ class HerdrCodexChecks(unittest.TestCase):
             wsl.return_value.stdout = 'edge\nhub-green\n'
             self.assertTrue(startup.hub_services_ready())
             wsl.return_value.stdout = 'edge\n'
+            self.assertFalse(startup.hub_services_ready())
+
+    def test_compose_services_are_discovered_without_host_specific_names(self):
+        def result(stdout, code=0):
+            return SimpleNamespace(stdout=stdout, returncode=code)
+        with patch.object(startup, 'CONFIG', {}), patch.object(startup, 'wsl') as wsl:
+            wsl.side_effect = [result('front\nworker\ndatabase\n'), result('front\nworker\ndatabase\n')]
+            self.assertTrue(startup.hub_services_ready())
+            wsl.side_effect = [result('front\nworker\ndatabase\n'), result('front\nworker\n')]
+            self.assertFalse(startup.hub_services_ready())
+            wsl.side_effect = [result('')]
+            self.assertFalse(startup.hub_services_ready())
+            wsl.side_effect = [result('', 1)]
             self.assertFalse(startup.hub_services_ready())
 
 
