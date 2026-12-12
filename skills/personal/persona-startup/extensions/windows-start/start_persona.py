@@ -230,10 +230,15 @@ def check_herdr_codex() -> None:
         return
     try:
         probe = run(str(shell), "-NoLogo", "-NonInteractive", "-Command",
-                    "if (Get-Command codex -CommandType Application -ErrorAction SilentlyContinue) "
-                    "{ exit 0 } else { exit 3 }", timeout=20, check=False)
+                    "$c = Get-Command codex -CommandType Application -ErrorAction SilentlyContinue "
+                    "| Select-Object -First 1; if ($c) { [Console]::WriteLine($c.Source); "
+                    "exit 0 } else { exit 3 }", timeout=20, check=False)
         if probe.returncode == 0:
             logging.info("终端 PowerShell 能发现 Codex；仍需在 Persona 中实际对话验收。")
+            path = probe.stdout.strip().replace("/", "\\").lower()
+            if "\\windowsapps\\openai.codex_" in path and path.endswith("\\app\\resources\\codex.exe"):
+                logging.warning("当前发现的是 Codex 桌面版内置 CLI；部分版本缺少完整本地后台程序，"
+                                "会在 Persona 启动时退出。可改用完整的独立 Codex CLI 后实测。")
         elif probe.returncode == 3:
             logging.warning("终端 PowerShell 未发现 Codex；检查节点使用的 PATH 和 PowerShell profile。")
         else:
