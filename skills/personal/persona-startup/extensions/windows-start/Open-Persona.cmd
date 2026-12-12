@@ -2,15 +2,17 @@
 setlocal
 title Persona Local Startup
 set "PERSONA_STARTUP=%~dp0start_persona.py"
+set "PERSONA_OPEN=--open-browser"
+if /i "%~1"=="--check" set "PERSONA_OPEN="
 
 if defined PERSONA_PYTHON (
-    "%PERSONA_PYTHON%" "%PERSONA_STARTUP%" --once
+    "%PERSONA_PYTHON%" "%PERSONA_STARTUP%" --once %PERSONA_OPEN%
 ) else (
     where py.exe >nul 2>nul
     if errorlevel 1 (
-        python "%PERSONA_STARTUP%" --once
+        python "%PERSONA_STARTUP%" --once %PERSONA_OPEN%
     ) else (
-        py -3 "%PERSONA_STARTUP%" --once
+        py -3 "%PERSONA_STARTUP%" --once %PERSONA_OPEN%
     )
 )
 
@@ -22,5 +24,4 @@ if errorlevel 1 (
     exit /b 1
 )
 
-if /i "%~1"=="--check" exit /b 0
-start "" "http://127.0.0.1:18766/"
+exit /b 0

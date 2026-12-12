@@ -2,19 +2,21 @@ param(
     [Parameter(Mandatory)][string]$CaddyPath,
     [string]$StateDir = (Join-Path $PSScriptRoot '.state'),
     [string]$WslDistro = 'PersonaHub',
-    [string]$HubDir = '/opt/persona-hub'
+    [string]$HubDir = '/opt/persona-hub',
+    [ValidateRange(1, 65535)][int]$GatewayPort = 18766,
+    [ValidateRange(1, 65535)][int]$HubTlsPort = 18662
 )
 $ErrorActionPreference = 'Stop'
-$address = 'http://127.0.0.1:18766/'
+$address = "http://127.0.0.1:$GatewayPort/"
 $state = $StateDir
 $proxy = $CaddyPath
 $config = Join-Path $PSScriptRoot 'Caddyfile'
 $certificate = Join-Path $state 'hub.crt'
-$expectedListener = Get-NetTCPConnection -State Listen -LocalPort 18766 -ErrorAction SilentlyContinue
+$expectedListener = Get-NetTCPConnection -State Listen -LocalPort $GatewayPort -ErrorAction SilentlyContinue
 if ($expectedListener) {
     $owner = Get-Process -Id $expectedListener.OwningProcess
     if ($owner.Path -ne (Resolve-Path -LiteralPath $proxy).Path) {
-        throw 'Port 18766 is in use by another application.'
+        throw "Port $GatewayPort is in use by another application."
     }
     return $address
 }
@@ -35,6 +37,8 @@ if ($LASTEXITCODE -ne 0 -or !$name) {
 $envMap = @{
     PERSONA_HUB_TLS_NAME = $name
     PERSONA_HUB_CERT_PATH = $certificate.Replace('\','/')
+    PERSONA_GATEWAY_PORT = "$GatewayPort"
+    PERSONA_HUB_TLS_PORT = "$HubTlsPort"
     XDG_DATA_HOME = (Join-Path $state 'data')
     XDG_CONFIG_HOME = (Join-Path $state 'config')
 }

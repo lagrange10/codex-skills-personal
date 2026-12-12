@@ -1,6 +1,7 @@
 """Checks for the terminal configuration failure seen after a Codex update."""
 
 import importlib.util
+import json
 import os
 from pathlib import Path
 import tempfile
@@ -33,7 +34,7 @@ class HerdrCodexChecks(unittest.TestCase):
             config.write_text('[terminal]\ndefault_shell = ' + repr(shell.as_posix()) + '\n', encoding="utf-8")
             with patch.object(startup, "run") as run, self.assertLogs(level="INFO") as logs:
                 run.return_value.returncode = 0
-                run.return_value.stdout = r'F:\App\codex\codex.exe'
+                run.return_value.stdout = json.dumps({'cli': str(Path(tmp) / 'standalone' / 'codex.exe'), 'packages': []})
                 startup.check_herdr_codex()
             self.assertEqual(run.call_args.args[0], str(shell))
             self.assertIn("Get-Command codex", run.call_args.args[-1])
@@ -48,9 +49,28 @@ class HerdrCodexChecks(unittest.TestCase):
             config.write_text('[terminal]\ndefault_shell = ' + repr(shell.as_posix()) + '\n', encoding="utf-8")
             with patch.object(startup, "run") as run, self.assertLogs(level="WARNING") as logs:
                 run.return_value.returncode = 0
-                run.return_value.stdout = r'C:\Program Files\WindowsApps\OpenAI.Codex_1\app\resources\codex.exe'
+                package = Path(tmp) / 'package'
+                run.return_value.stdout = json.dumps({'cli': str(package / 'app' / 'resources' / 'codex.exe'),
+                                                      'packages': [str(package)]})
                 startup.check_herdr_codex()
             self.assertIn("缺少完整本地后台程序", logs.output[0])
+
+    def test_custom_ports_and_invalid_values(self):
+        with patch.object(startup, 'CONFIG', {'gateway_port': '28517', 'hub_tls_port': '28518'}):
+            self.assertEqual(startup.gateway_address(), 'http://127.0.0.1:28517/')
+            self.assertEqual(startup.configured_port('hub_tls_port', 18662), 28518)
+        with patch.object(startup, 'CONFIG', {'gateway_port': '99999'}):
+            with self.assertRaises(ValueError):
+                startup.gateway_address()
+
+    def test_configured_compose_services(self):
+        with patch.object(startup, 'CONFIG', {'required_services': 'edge, hub-green'}), \
+             patch.object(startup, 'wsl') as wsl:
+            wsl.return_value.returncode = 0
+            wsl.return_value.stdout = 'edge\nhub-green\n'
+            self.assertTrue(startup.hub_services_ready())
+            wsl.return_value.stdout = 'edge\n'
+            self.assertFalse(startup.hub_services_ready())
 
 
 if __name__ == "__main__":

@@ -1,7 +1,7 @@
 {
 	admin off
 }
-http://127.0.0.1:18766 {
+http://127.0.0.1:{$PERSONA_GATEWAY_PORT:18766} {
 	bind 127.0.0.1
 
 	@crossSite {
@@ -13,7 +13,7 @@ http://127.0.0.1:18766 {
 	}
 
 	handle {
-		reverse_proxy https://127.0.0.1:18662 {
+		reverse_proxy https://127.0.0.1:{$PERSONA_HUB_TLS_PORT:18662} {
 			transport http {
 				tls_server_name {$PERSONA_HUB_TLS_NAME}
 				tls_trust_pool file "{$PERSONA_HUB_CERT_PATH}"

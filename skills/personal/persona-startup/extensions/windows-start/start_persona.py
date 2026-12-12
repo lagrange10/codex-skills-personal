@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import sys
 import time
+import webbrowser
 try:
     import tomllib
 except ImportError:  # Python 3.10: keep startup working without a new dependency.
@@ -32,6 +33,21 @@ TASK_NAME = "Persona Local Stack"
 SERVICES = {"edge", "hub-blue", "manager", "postgres"}
 OPENER = build_opener(ProxyHandler({}))
 AGY_SELECTION = "agy-selected.json"
+
+
+def configured_port(key: str, default: int) -> int:
+    value = CONFIG.get(key) or default
+    try:
+        port = int(value)
+    except (TypeError, ValueError) as error:
+        raise ValueError(f"{key} must be a port number") from error
+    if not 1 <= port <= 65535:
+        raise ValueError(f"{key} must be between 1 and 65535")
+    return port
+
+
+def gateway_address() -> str:
+    return f"http://127.0.0.1:{configured_port('gateway_port', 18766)}/"
 
 
 def configured_path(key: str, default: str | None = None) -> Path | None:
@@ -69,7 +85,9 @@ def wait_for(label: str, probe, timeout: int = 45) -> None:
 def hub_services_ready() -> bool:
     hub_dir = shlex.quote(CONFIG.get("wsl_hub_dir", "/opt/persona-hub"))
     result = wsl(f"cd {hub_dir} && docker compose ps --services --status running", check=False)
-    return result.returncode == 0 and SERVICES.issubset(set(result.stdout.splitlines()))
+    configured = CONFIG.get("required_services", "")
+    required = {name.strip() for name in configured.split(",") if name.strip()} or SERVICES
+    return result.returncode == 0 and required.issubset(set(result.stdout.splitlines()))
 
 
 def ensure_keepalive() -> None:
@@ -135,7 +153,7 @@ def ensure_link() -> None:
 
 def gateway_ready() -> bool:
     try:
-        with OPENER.open("http://127.0.0.1:18766/api/v1/health", timeout=3) as response:
+        with OPENER.open(gateway_address() + "api/v1/health", timeout=3) as response:
             return response.status == 200 and json.load(response).get("ok") is True
     except (OSError, ValueError):
         return False
@@ -158,7 +176,9 @@ def ensure_gateway() -> None:
                 [str(pwsh), "-NoProfile", "-NonInteractive", "-File", str(GATEWAY_SCRIPT),
                  "-CaddyPath", str(caddy), "-StateDir", str(STATE),
                  "-WslDistro", CONFIG.get("wsl_distro", "PersonaHub"),
-                 "-HubDir", CONFIG.get("wsl_hub_dir", "/opt/persona-hub")],
+                 "-HubDir", CONFIG.get("wsl_hub_dir", "/opt/persona-hub"),
+                 "-GatewayPort", str(configured_port("gateway_port", 18766)),
+                 "-HubTlsPort", str(configured_port("hub_tls_port", 18662))],
                 stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT,
                 creationflags=subprocess.CREATE_NO_WINDOW,
             )
@@ -231,12 +251,21 @@ def check_herdr_codex() -> None:
     try:
         probe = run(str(shell), "-NoLogo", "-NonInteractive", "-Command",
                     "$c = Get-Command codex -CommandType Application -ErrorAction SilentlyContinue "
-                    "| Select-Object -First 1; if ($c) { [Console]::WriteLine($c.Source); "
+                    "| Select-Object -First 1; if ($c) { "
+                    "$p = Get-AppxPackage -Name OpenAI.Codex -ErrorAction SilentlyContinue | "
+                    "Select-Object -ExpandProperty InstallLocation; "
+                    "[Console]::WriteLine((@{cli=$c.Source; packages=@($p)} | ConvertTo-Json -Compress)); "
                     "exit 0 } else { exit 3 }", timeout=20, check=False)
         if probe.returncode == 0:
             logging.info("终端 PowerShell 能发现 Codex；仍需在 Persona 中实际对话验收。")
-            path = probe.stdout.strip().replace("/", "\\").lower()
-            if "\\windowsapps\\openai.codex_" in path and path.endswith("\\app\\resources\\codex.exe"):
+            try:
+                discovery = json.loads(probe.stdout.strip().splitlines()[-1])
+                cli = Path(discovery["cli"]).resolve()
+                bundled = any(cli.is_relative_to(Path(root).resolve()) for root in discovery["packages"] if root)
+            except (ValueError, KeyError, TypeError, IndexError, OSError):
+                logging.warning("无法确认 Codex CLI 的安装来源，请在 Persona 中实际对话验收。")
+                return
+            if bundled:
                 logging.warning("当前发现的是 Codex 桌面版内置 CLI；部分版本缺少完整本地后台程序，"
                                 "会在 Persona 启动时退出。可改用完整的独立 Codex CLI 后实测。")
         elif probe.returncode == 3:
@@ -478,6 +507,7 @@ def main() -> int:
                         help="path to the local configuration JSON, also set by PERSONA_CONFIG")
     parser.add_argument("--install-autostart", action="store_true",
                         help="register a per-user task for every Windows sign-in")
+    parser.add_argument("--open-browser", action="store_true", help="启动完成后打开配置的本机浏览器地址")
     parser.add_argument("--add-agy-to-user-path", action="store_true",
                         help="将配置的 agy.exe 目录添加到 Windows 用户 PATH，不重启运行中的节点")
     parser.add_argument("--agy-proxy", metavar="HTTP_URL",
@@ -577,7 +607,9 @@ def main() -> int:
                 kernel.ReleaseMutex(startup_lock)
         finally:
             kernel.CloseHandle(startup_lock)
-        logging.info("Persona ready: http://127.0.0.1:18766/")
+        logging.info("Persona ready: %s", gateway_address())
+        if args.open_browser:
+            webbrowser.open(gateway_address())
         if args.resident:
             logging.info("Resident mode active")
             while True:
