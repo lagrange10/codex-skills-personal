@@ -13,6 +13,10 @@ import shutil
 import subprocess
 import sys
 import time
+try:
+    import tomllib
+except ImportError:  # Python 3.10: keep startup working without a new dependency.
+    tomllib = None
 from urllib.parse import urlsplit
 from urllib.request import ProxyHandler, build_opener
 
@@ -184,6 +188,7 @@ def ensure_herdr() -> None:
 
     if herdr_ready():
         logging.info("herdr already running")
+        check_herdr_codex()
         return
     logging.info("Starting herdr for terminal Agents")
     with (STATE / "herdr.log").open("a", encoding="utf-8") as output:
@@ -193,6 +198,49 @@ def ensure_herdr() -> None:
             creationflags=subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP,
         )
     wait_for("herdr", herdr_ready, timeout=20)
+    check_herdr_codex()
+
+
+def check_herdr_codex() -> None:
+    """Check the terminal shell and its Codex discovery without starting an agent."""
+    config = Path(os.environ.get("APPDATA", "")) / "herdr" / "config.toml"
+    shell = None
+    if config.is_file():
+        if tomllib is None:
+            logging.warning("Python 3.10 无法解析 herdr TOML；请使用 Python 3.11+ 检查终端配置。")
+            return
+        try:
+            with config.open("rb") as source:
+                data = tomllib.load(source)
+            value = data.get("terminal", {}).get("default_shell")
+            if isinstance(value, str) and value.strip():
+                shell = Path(os.path.expandvars(value)).expanduser()
+        except (OSError, tomllib.TOMLDecodeError, AttributeError) as error:
+            logging.warning("无法读取 herdr 终端配置 %s：%s", config, error)
+            return
+    if shell and not shell.is_file():
+        logging.warning("herdr 配置的终端不存在：%s；运行中的服务不代表能创建终端。", shell)
+        return
+    if shell and shell.name.lower() not in ("pwsh.exe", "powershell.exe"):
+        logging.info("herdr 使用非 PowerShell 终端，跳过 Codex 自动发现检查：%s", shell)
+        return
+    shell = shell or configured_path("pwsh_bin", shutil.which("pwsh"))
+    if not shell or not shell.is_file():
+        logging.warning("未找到 PowerShell，无法检查 Persona 的 Codex 启动器。")
+        return
+    try:
+        probe = run(str(shell), "-NoLogo", "-NonInteractive", "-Command",
+                    "if (Get-Command codex -CommandType Application -ErrorAction SilentlyContinue) "
+                    "{ exit 0 } else { exit 3 }", timeout=20, check=False)
+        if probe.returncode == 0:
+            logging.info("终端 PowerShell 能发现 Codex；仍需在 Persona 中实际对话验收。")
+        elif probe.returncode == 3:
+            logging.warning("终端 PowerShell 未发现 Codex；检查节点使用的 PATH 和 PowerShell profile。")
+        else:
+            logging.warning("终端 PowerShell 的 Codex 检查异常退出（%s）；请检查 PowerShell profile。",
+                            probe.returncode)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        logging.warning("检查终端 Codex 时失败：%s", error)
 
 
 def agy_proxy_processes() -> list[int]:
