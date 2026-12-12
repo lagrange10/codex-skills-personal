@@ -12,19 +12,58 @@ import time
 
 HERE = Path(__file__).resolve().parent
 NAME = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+SECRET_SCAN_RE = re.compile(
+    "(?:"
+    + r"\bts" + r"key-[A-Za-z0-9_-]{8,}\b|"
+    + r"\bgh[pousr]_[A-Za-z0-9]{20,}\b|"
+    + r"\bsk-[A-Za-z0-9]{20,}\b|"
+    + "pers" + r"ona://[A-Za-z0-9._~:/?#@!$&'()*+,;=%-]+|"
+    + "https?://login\\.tail" + r"scale\.com/[A-Za-z0-9._~:/?#@!$&'()*+,;=%-]+|"
+    + "-----BEGIN (?:RSA |EC |OPENSSH )?" + "PRIVATE KEY-----"
+    + ")",
+    re.IGNORECASE,
+)
+
+KNOWN_AGENTS = {
+    "codex": {
+        "skillsRoot": "~/.codex/skills/personal",
+        "detectRoot": "~/.codex",
+    },
+    "claude-code": {
+        "skillsRoot": "~/.claude/skills",
+        "detectRoot": "~/.claude",
+    },
+    "antigravity": {
+        "skillsRoot": "~/.gemini/config/skills",
+        "detectRoot": "~/.gemini",
+    },
+    "workbuddy": {
+        "skillsRoot": "~/.workbuddy/skills",
+        "detectRoot": "~/.workbuddy",
+    },
+    "cursor": {
+        "skillsRoot": "~/.cursor/skills",
+        "detectRoot": "~/.cursor",
+    },
+    "agents": {
+        "skillsRoot": "~/.agents/skills",
+        "detectRoot": "~/.agents",
+    },
+}
 
 
-def config(repo):
+def config(repo: Path) -> dict:
     return json.loads((repo / "nacos.config.json").read_text(encoding="utf-8-sig"))
 
 
-def resolve(repo, value):
-    value = os.path.expandvars(value.replace("%USERPROFILE%", str(Path.home())))
-    path = Path(value)
-    return path if path.is_absolute() else repo / path
+def resolve(repo: Path, value: str) -> Path:
+    value = value.replace("%USERPROFILE%", str(Path.home()))
+    value = os.path.expandvars(value)
+    path = Path(value).expanduser()
+    return path if path.is_absolute() else (repo / path)
 
 
-def git():
+def git() -> str:
     exe = shutil.which("git")
     if not exe:
         exe = next((p for p in [r"E:\Tools\Git\cmd\git.exe", r"C:\Program Files\Git\cmd\git.exe"] if Path(p).is_file()), None)
@@ -39,27 +78,238 @@ def run(*args, cwd=None, timeout=None):
     return subprocess.run(args, cwd=cwd, env=env, check=True, timeout=timeout, capture_output=True, text=True, encoding="utf-8", errors="replace")
 
 
-def junction(destination, source):
+def load_migration_module():
     spec = importlib.util.spec_from_file_location("skill_migration", HERE / "migrate-agent-skills.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    module.make_junction(destination, source)
+    return module
 
 
-def paths(repo):
+def junction(destination: Path, source: Path) -> None:
+    load_migration_module().make_junction(destination, source)
+
+
+def paths(repo: Path):
     c = config(repo)
-    return (resolve(repo, c["paths"]["sourceRoot"]),
-            resolve(repo, c["paths"]["codexSkillsRoot"]) / "personal",
-            resolve(repo, c["paths"]["backupRoot"]))
+    return (
+        resolve(repo, c["paths"]["sourceRoot"]),
+        resolve(repo, c["paths"]["codexSkillsRoot"]) / "personal",
+        resolve(repo, c["paths"]["backupRoot"]),
+    )
 
 
-def valid_name(name):
+def valid_name(name: str) -> None:
     if not NAME.fullmatch(name):
         raise RuntimeError(f"非法 Skill 名称：{name}")
 
 
-def is_link(path):
+def is_link(path: Path) -> bool:
     return path.is_symlink() or (hasattr(os.path, "isjunction") and os.path.isjunction(path))
+
+
+def read_link_target(path: Path) -> Path | None:
+    """Return the normalized target of a symlink/junction even if broken."""
+    if not is_link(path):
+        return None
+    try:
+        raw = os.readlink(path)
+    except OSError:
+        return None
+    if raw.startswith("\\\\?\\") or raw.startswith("\\??\\"):
+        raw = raw[4:]
+    target = Path(raw)
+    if not target.is_absolute():
+        target = Path(os.path.normpath(str(path.parent / target)))
+    else:
+        target = Path(os.path.normpath(str(target)))
+    return target
+
+
+def same_path(a: Path | None, b: Path | None) -> bool:
+    if a is None or b is None:
+        return False
+    return os.path.normcase(os.path.normpath(str(a))) == os.path.normcase(os.path.normpath(str(b)))
+
+
+def is_under_path(child: Path | None, parent: Path) -> bool:
+    if child is None:
+        return False
+    c_norm = os.path.normcase(os.path.normpath(str(child)))
+    p_norm = os.path.normcase(os.path.normpath(str(parent))).rstrip("\\/")
+    return c_norm == p_norm or c_norm.startswith(p_norm + os.sep)
+
+
+def remove_link(entry: Path) -> None:
+    if os.name == "nt":
+        if entry.is_dir() or (hasattr(os.path, "isjunction") and os.path.isjunction(entry)):
+            entry.rmdir()
+        else:
+            entry.unlink()
+    else:
+        entry.unlink()
+
+
+def local_config_path(repo: Path, override: Path | None = None) -> Path:
+    return override.expanduser().resolve() if override else (repo / "nacos.local.json")
+
+
+def load_local_config(repo: Path, override: Path | None = None) -> dict:
+    path = local_config_path(repo, override)
+    if not path.is_file():
+        return {}
+    data = json.loads(path.read_text(encoding="utf-8-sig"))
+    if not isinstance(data, dict):
+        raise RuntimeError(f"本机配置文件不是 JSON 对象：{path}")
+    return data
+
+
+def default_agent_specs(repo: Path, codex_skills_root: Path | None = None) -> dict[str, dict]:
+    specs = {name: dict(info) for name, info in KNOWN_AGENTS.items()}
+    if codex_skills_root:
+        specs["codex"]["skillsRoot"] = str(codex_skills_root / "personal")
+        specs["codex"]["detectRoot"] = str(codex_skills_root.parent)
+    elif (repo / "nacos.config.json").is_file():
+        cfg = config(repo)
+        codex_root = cfg.get("paths", {}).get("codexSkillsRoot")
+        if codex_root:
+            specs["codex"]["skillsRoot"] = codex_root.rstrip("/\\") + "/personal"
+            specs["codex"]["detectRoot"] = str(resolve(repo, codex_root).parent)
+    return specs
+
+
+def resolve_agents(
+    repo: Path,
+    *,
+    local_override: Path | None = None,
+    codex_skills_root: Path | None = None,
+    selected: list[str] | None = None,
+    include_disabled: bool = False,
+) -> dict[str, dict]:
+    """Return resolved agent entries: {name: {enabled, skillsRoot, detectRoot, installed}}."""
+    defaults = default_agent_specs(repo, codex_skills_root)
+    local_data = load_local_config(repo, local_override)
+    configured = local_data.get("agents") if isinstance(local_data.get("agents"), dict) else None
+
+    result: dict[str, dict] = {}
+    if configured:
+        for name, item in configured.items():
+            if not isinstance(item, dict) or not item.get("skillsRoot"):
+                continue
+            enabled = bool(item.get("enabled", True))
+            if not include_disabled and not enabled:
+                continue
+            skills_root = resolve(repo, str(item["skillsRoot"]))
+            detect_raw = item.get("detectRoot") or defaults.get(name, {}).get("detectRoot") or str(skills_root.parent)
+            detect_root = resolve(repo, str(detect_raw))
+            result[name] = {
+                "enabled": enabled,
+                "skillsRoot": skills_root,
+                "detectRoot": detect_root,
+                "installed": detect_root.exists() or skills_root.exists(),
+                "source": "local-config",
+            }
+    else:
+        for name, item in defaults.items():
+            skills_root = resolve(repo, item["skillsRoot"])
+            detect_root = resolve(repo, item["detectRoot"])
+            installed = detect_root.exists() or skills_root.exists()
+            if not include_disabled and not installed and name != "codex":
+                continue
+            result[name] = {
+                "enabled": installed or name == "codex",
+                "skillsRoot": skills_root,
+                "detectRoot": detect_root,
+                "installed": installed,
+                "source": "auto-detect",
+            }
+
+    if selected:
+        filtered: dict[str, dict] = {}
+        for name in selected:
+            if name in result:
+                filtered[name] = result[name]
+            elif name in defaults:
+                item = defaults[name]
+                skills_root = resolve(repo, item["skillsRoot"])
+                detect_root = resolve(repo, item["detectRoot"])
+                filtered[name] = {
+                    "enabled": True,
+                    "skillsRoot": skills_root,
+                    "detectRoot": detect_root,
+                    "installed": detect_root.exists() or skills_root.exists(),
+                    "source": "explicit",
+                }
+            else:
+                raise RuntimeError(f"未知 Agent：{name}（已知：{', '.join(sorted(defaults))}）")
+        return filtered
+    return result
+
+
+def all_known_agent_roots(repo: Path, local_override: Path | None = None, codex_skills_root: Path | None = None) -> dict[str, Path]:
+    """Union of configured agents and all known built-in agent roots for cleanup/rename."""
+    roots: dict[str, Path] = {}
+    for name, item in default_agent_specs(repo, codex_skills_root).items():
+        roots[name] = resolve(repo, item["skillsRoot"])
+    for name, item in resolve_agents(repo, local_override=local_override, codex_skills_root=codex_skills_root, include_disabled=True).items():
+        roots[name] = item["skillsRoot"]
+    return roots
+
+
+def inspect_agent_directory(source: Path, discovery: Path) -> dict:
+    source_resolved = source.resolve()
+    repo_skills = {p.name: p.resolve() for p in sorted(source.iterdir()) if p.is_dir() and (p / "SKILL.md").is_file()}
+    linked = []
+    missing = []
+    conflicts = []
+    broken_repo_links = []
+    other_entries = []
+
+    if discovery.exists():
+        for entry in sorted(discovery.iterdir()):
+            if entry.name.startswith("."):
+                continue
+            name = entry.name
+            if is_link(entry):
+                raw_target = read_link_target(entry)
+                if not entry.exists():
+                    if is_under_path(raw_target, source_resolved):
+                        broken_repo_links.append({"name": name, "entry": str(entry), "target": str(raw_target)})
+                    else:
+                        other_entries.append({"name": name, "kind": "broken-external-link"})
+                    continue
+                resolved_target = entry.resolve()
+                if name in repo_skills:
+                    if same_path(resolved_target, repo_skills[name]):
+                        linked.append(name)
+                    else:
+                        conflicts.append({"name": name, "entry": str(entry), "target": str(resolved_target), "expected": str(repo_skills[name])})
+                else:
+                    if is_under_path(resolved_target, source_resolved):
+                        other_entries.append({"name": name, "kind": "repo-subskill-link", "target": str(resolved_target)})
+                    else:
+                        other_entries.append({"name": name, "kind": "external-link", "target": str(resolved_target)})
+            elif entry.is_dir():
+                if name in repo_skills:
+                    conflicts.append({"name": name, "entry": str(entry), "reason": "ordinary directory collides with repo skill"})
+                else:
+                    other_entries.append({"name": name, "kind": "local-directory"})
+
+    linked_set = set(linked)
+    conflict_names = {item["name"] for item in conflicts}
+    for name in sorted(repo_skills):
+        if name not in linked_set and name not in conflict_names:
+            missing.append(name)
+
+    return {
+        "skillsRoot": str(discovery),
+        "exists": discovery.exists(),
+        "repoSkillCount": len(repo_skills),
+        "linked": linked,
+        "missing": missing,
+        "conflicts": conflicts,
+        "brokenRepoLinks": broken_repo_links,
+        "otherEntries": other_entries,
+    }
 
 
 def probe(args):
@@ -74,6 +324,167 @@ def probe(args):
     print(json.dumps({"reachable": status == "reachable", "status": status,
                       "elapsed_ms": round((time.monotonic() - start) * 1000)}, ensure_ascii=False))
     return 0 if status == "reachable" else 2
+
+
+def run_migrate_for_agent(
+    source: Path,
+    destination: Path,
+    *,
+    agent_id: str,
+    skills: list[str] | None = None,
+    excludes: list[str] | None = None,
+    apply: bool = False,
+) -> dict:
+    cmd = [
+        sys.executable,
+        "-X",
+        "utf8",
+        str(HERE / "migrate-agent-skills.py"),
+        "--source",
+        str(source),
+        "--canonical-root",
+        str(source),
+        "--destination",
+        str(destination),
+        "--max-depth",
+        "1",
+        "--agent-id",
+        agent_id,
+    ]
+    for skill in skills or []:
+        cmd.extend(["--skill", skill])
+    for item in excludes or []:
+        cmd.extend(["--exclude", item])
+    if apply:
+        cmd.append("--apply")
+    proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if proc.returncode not in (0, 1) or not proc.stdout.strip():
+        raise RuntimeError(f"migrate-agent-skills.py 失败（{agent_id}）：{proc.stderr or proc.stdout}")
+    return json.loads(proc.stdout)
+
+
+def agents_detect(args):
+    repo = args.repo.resolve(strict=True)
+    source, _, _ = paths(repo)
+    local_path = local_config_path(repo, args.local_config)
+    defaults = default_agent_specs(repo, args.codex_skills_root)
+    local_data = load_local_config(repo, args.local_config)
+    configured = local_data.get("agents") if isinstance(local_data.get("agents"), dict) else {}
+
+    all_names = sorted(set(defaults) | set(configured))
+    summary = {}
+    for name in all_names:
+        cfg_entry = configured.get(name) if isinstance(configured.get(name), dict) else {}
+        default_entry = defaults.get(name, {})
+        skills_raw = cfg_entry.get("skillsRoot") or default_entry.get("skillsRoot")
+        detect_raw = cfg_entry.get("detectRoot") or default_entry.get("detectRoot")
+        if not skills_raw:
+            continue
+        skills_root = resolve(repo, str(skills_raw))
+        detect_root = resolve(repo, str(detect_raw)) if detect_raw else skills_root.parent
+        installed = detect_root.exists() or skills_root.exists()
+        enabled = bool(cfg_entry.get("enabled", installed or name == "codex")) if configured else (installed or name == "codex")
+        details = inspect_agent_directory(source, skills_root)
+        summary[name] = {
+            "installed": installed,
+            "enabled": enabled,
+            "configured": name in configured,
+            "detectRoot": str(detect_root),
+            **details,
+        }
+    print(json.dumps({
+        "repo": str(repo),
+        "localConfig": str(local_path),
+        "localConfigExists": local_path.is_file(),
+        "agents": summary,
+    }, ensure_ascii=False, indent=2))
+    return 0
+
+
+def agents_init(args):
+    repo = args.repo.resolve(strict=True)
+    defaults = default_agent_specs(repo, args.codex_skills_root)
+    path = local_config_path(repo, args.local_config)
+    existing = load_local_config(repo, args.local_config)
+    requested = [item.strip() for item in args.agents.split(",") if item.strip()] if args.agents else None
+
+    agents_map = {}
+    for name, spec in defaults.items():
+        skills_root = resolve(repo, spec["skillsRoot"])
+        detect_root = resolve(repo, spec["detectRoot"])
+        installed = detect_root.exists() or skills_root.exists()
+        if requested is not None:
+            if name not in requested:
+                continue
+            enabled = True
+        else:
+            if not installed and name != "codex":
+                continue
+            enabled = True
+        agents_map[name] = {
+            "enabled": enabled,
+            "skillsRoot": spec["skillsRoot"],
+            "detectRoot": spec["detectRoot"],
+        }
+
+    if requested is not None:
+        unknown = [name for name in requested if name not in defaults]
+        if unknown:
+            raise RuntimeError(f"未知 Agent：{', '.join(unknown)}（已知：{', '.join(sorted(defaults))}）")
+
+    # Preserve custom agents already written by the user in nacos.local.json
+    if isinstance(existing.get("agents"), dict):
+        for name, item in existing["agents"].items():
+            if name not in agents_map and isinstance(item, dict) and item.get("skillsRoot"):
+                agents_map[name] = item
+
+    payload = {
+        "schemaVersion": 1,
+        "agents": agents_map,
+        "localOnlySkills": existing.get("localOnlySkills", {}) if isinstance(existing.get("localOnlySkills"), dict) else {},
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps({"written": str(path), "agents": sorted(agents_map)}, ensure_ascii=False, indent=2))
+    return 0
+
+
+def agents_link(args):
+    repo = args.repo.resolve(strict=True)
+    source, _, _ = paths(repo)
+    selected = args.agent or None
+    targets = resolve_agents(
+        repo,
+        local_override=args.local_config,
+        codex_skills_root=args.codex_skills_root,
+        selected=selected,
+    )
+    results = {}
+    has_errors = False
+    has_conflicts = False
+    for name, info in sorted(targets.items()):
+        data = run_migrate_for_agent(
+            source,
+            info["skillsRoot"],
+            agent_id=name,
+            skills=args.skill,
+            excludes=args.exclude,
+            apply=args.apply,
+        )
+        results[name] = {
+            "skillsRoot": str(info["skillsRoot"]),
+            **data,
+        }
+        if data.get("errors"):
+            has_errors = True
+        if data.get("conflicts"):
+            has_conflicts = True
+    print(json.dumps({"apply": args.apply, "results": results}, ensure_ascii=False, indent=2))
+    if has_errors:
+        return 1
+    if has_conflicts:
+        return 2
+    return 0
 
 
 def bootstrap(args):
@@ -104,84 +515,177 @@ def bootstrap(args):
                 "paths": {"sourceRoot": "skills/personal", "codexSkillsRoot": "%USERPROFILE%/.codex/skills",
                           "backupRoot": "%USERPROFILE%/.codex/skill-link-backups"}, "linkType": "junction"}
         target.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print(f"仓库已准备：{root}")
+
+    linked_report = None
+    if not args.no_link:
+        local_cfg = local_config_path(root, args.local_config)
+        if not local_cfg.is_file():
+            agents_init(argparse.Namespace(
+                repo=root,
+                agents=args.agents,
+                local_config=args.local_config,
+                codex_skills_root=args.codex_skills_root,
+            ))
+        source, _, _ = paths(root)
+        selected = [item.strip() for item in args.agents.split(",") if item.strip()] if args.agents else None
+        targets = resolve_agents(root, local_override=args.local_config, codex_skills_root=args.codex_skills_root, selected=selected)
+        linked_report = {}
+        for name, info in sorted(targets.items()):
+            linked_report[name] = run_migrate_for_agent(source, info["skillsRoot"], agent_id=name, apply=True)
+
+    print(json.dumps({"status": "ok", "repo": str(root), "linked": linked_report}, ensure_ascii=False, indent=2))
     return 0
 
 
 def validate(args):
-    source, discovery, _ = paths(args.repo)
+    repo = args.repo.resolve(strict=True)
+    source, discovery, _ = paths(repo)
     if args.codex_skills_root:
         discovery = args.codex_skills_root / "personal"
-    manifest = json.loads((args.repo / "skill-links.json").read_text(encoding="utf-8-sig"))
+
+    if not args.all_agents and not args.agent:
+        manifest = json.loads((repo / "skill-links.json").read_text(encoding="utf-8-sig"))
+        issues = []
+        for item in source.iterdir():
+            if item.is_dir():
+                entry = discovery / item.name
+                if not is_link(entry) or not entry.exists() or entry.resolve() != item.resolve():
+                    issues.append(f"缺失或不匹配的链接：{entry}")
+        if discovery.exists():
+            for item in discovery.iterdir():
+                if item.is_dir() and not (source / item.name).is_dir() and item.name not in manifest.get("localOnlySkills", []):
+                    issues.append(f"未登记的本地 Skill：{item}")
+        for value in manifest.get("legacyPaths", []):
+            old = resolve(repo, value)
+            if os.path.lexists(old):
+                issues.append(f"旧入口仍存在：{old}")
+        print(json.dumps({"status": "failed" if issues else "ok", "issues": issues}, ensure_ascii=False, indent=2))
+        return 1 if issues else 0
+
+    targets = resolve_agents(
+        repo,
+        local_override=args.local_config,
+        codex_skills_root=args.codex_skills_root,
+        selected=args.agent or None,
+    )
+    agent_reports = {}
     issues = []
-    for item in source.iterdir():
-        if item.is_dir():
-            entry = discovery / item.name
-            if not is_link(entry) or entry.resolve() != item.resolve():
-                issues.append(f"缺失或不匹配的链接：{entry}")
-    if discovery.exists():
-        for item in discovery.iterdir():
-            if item.is_dir() and not (source / item.name).is_dir() and item.name not in manifest.get("localOnlySkills", []):
-                issues.append(f"未登记的本地 Skill：{item}")
-    for value in manifest.get("legacyPaths", []):
-        old = resolve(args.repo, value)
-        if os.path.lexists(old):
-            issues.append(f"旧入口仍存在：{old}")
-    print(json.dumps({"status": "failed" if issues else "ok", "issues": issues}, ensure_ascii=False, indent=2))
+    for name, info in sorted(targets.items()):
+        detail = inspect_agent_directory(source, info["skillsRoot"])
+        agent_reports[name] = detail
+        for missing_name in detail["missing"]:
+            issues.append(f"[{name}] 缺失链接：{info['skillsRoot'] / missing_name}")
+        for conflict in detail["conflicts"]:
+            issues.append(f"[{name}] 链接冲突：{conflict['entry']}")
+        for broken in detail["brokenRepoLinks"]:
+            issues.append(f"[{name}] 悬空死链：{broken['entry']} -> {broken['target']}")
+    print(json.dumps({
+        "status": "failed" if issues else "ok",
+        "issues": issues,
+        "agents": agent_reports,
+    }, ensure_ascii=False, indent=2))
     return 1 if issues else 0
 
 
 def reconcile(args):
-    source, discovery, _ = paths(args.repo)
+    repo = args.repo.resolve(strict=True)
+    source, discovery, _ = paths(repo)
     if args.codex_skills_root:
         discovery = args.codex_skills_root / "personal"
-    manifest_path = args.repo / "skill-links.json"
+    manifest_path = repo / "skill-links.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8-sig"))
     existing = {p.name for p in source.iterdir() if p.is_dir()}
-    legacy = {resolve(args.repo, p).absolute() for p in manifest.get("legacyPaths", [])}
+    legacy = {resolve(repo, p).absolute() for p in manifest.get("legacyPaths", [])}
     local_only = sorted(p.name for p in discovery.iterdir() if p.is_dir() and p.name not in existing and p.absolute() not in legacy) if discovery.exists() else []
     if local_only != manifest.get("localOnlySkills", []):
-        status = run(git(), "-C", str(args.repo), "status", "--porcelain", "--", "skill-links.json").stdout
+        status = run(git(), "-C", str(repo), "status", "--porcelain", "--", "skill-links.json").stdout
         if status.strip():
             raise RuntimeError("skill-links.json 有本地改动，不自动覆盖")
         manifest["localOnlySkills"] = local_only
         manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         print(f"已更新本地清单：{manifest_path}")
-    return validate(args)
+    return validate(argparse.Namespace(
+        repo=repo,
+        codex_skills_root=args.codex_skills_root,
+        all_agents=False,
+        agent=[],
+        local_config=getattr(args, "local_config", None),
+    ))
 
 
 def rename(args):
-    valid_name(args.old); valid_name(args.new)
+    valid_name(args.old)
+    valid_name(args.new)
     if args.old == args.new:
         raise RuntimeError("新旧名称相同")
-    source, discovery, backup = paths(args.repo)
+    repo = args.repo.resolve(strict=True)
+    source, discovery, backup = paths(repo)
     old, new = source / args.old, source / args.new
-    old_link, new_link = discovery / args.old, discovery / args.new
-    if not old.is_dir() or is_link(old) or os.path.lexists(new) or os.path.lexists(new_link):
+    old_resolved = old.resolve()
+    if not old.is_dir() or is_link(old) or os.path.lexists(new):
         raise RuntimeError("源不存在、源为链接或新名称冲突")
-    if os.path.lexists(old_link) and (not is_link(old_link) or old_link.resolve() != old.resolve()):
-        raise RuntimeError("旧发现入口不匹配，保留原状")
+
+    agent_roots = all_known_agent_roots(repo, local_override=args.local_config, codex_skills_root=args.codex_skills_root)
+    to_migrate: list[tuple[str, Path, Path]] = []
+    for agent_name, root in sorted(agent_roots.items()):
+        old_link = root / args.old
+        new_link = root / args.new
+        if os.path.lexists(new_link):
+            raise RuntimeError(f"[{agent_name}] 新名称入口已存在冲突：{new_link}")
+        if os.path.lexists(old_link):
+            if not is_link(old_link) or not same_path(read_link_target(old_link), old_resolved):
+                raise RuntimeError(f"[{agent_name}] 旧发现入口不匹配，保留原状：{old_link}")
+            to_migrate.append((agent_name, old_link, new_link))
+
     skill = old / "SKILL.md"
     text = skill.read_bytes().decode("utf-8")
-    replaced, count = re.subn(r"(?m)^name:[ \t]*" + re.escape(args.old) + r"[ \t]*\r?$", "name: " + args.new, text, count=1)
+    replaced, count = re.subn(r"(?m)^name:[ \t]*['\"]?" + re.escape(args.old) + r"['\"]?[ \t]*\r?$", "name: " + args.new, text, count=1)
     if count != 1:
         raise RuntimeError("Skill 名称与目录不一致")
-    if os.path.lexists(old_link):
-        backup.mkdir(parents=True, exist_ok=True)
-        backup_link = backup / f"{args.old}-{time.time_ns()}"
-        old_link.rename(backup_link)
-        print(f"旧入口备份：{backup_link}")
+
+    migrated_links = []
+    backups = []
+    for agent_name, old_link, _ in to_migrate:
+        if agent_name == "codex":
+            backup.mkdir(parents=True, exist_ok=True)
+            backup_link = backup / f"{args.old}-{time.time_ns()}"
+            try:
+                old_link.rename(backup_link)
+                backups.append(str(backup_link))
+            except OSError:
+                remove_link(old_link)
+        else:
+            remove_link(old_link)
+
     old.rename(new)
     (new / "SKILL.md").write_bytes(replaced.encode("utf-8"))
-    discovery.mkdir(parents=True, exist_ok=True)
-    junction(new_link, new)
-    print(f"已改名：{old} -> {new}")
+
+    # Recreate links in every agent that had the old link (and ensure codex has it)
+    recreate_targets = list(to_migrate)
+    if not any(name == "codex" for name, _, _ in recreate_targets):
+        recreate_targets.append(("codex", discovery / args.old, discovery / args.new))
+
+    for agent_name, _, new_link in recreate_targets:
+        new_link.parent.mkdir(parents=True, exist_ok=True)
+        junction(new_link, new)
+        if not same_path(new_link.resolve(strict=True), new.resolve(strict=True)):
+            raise RuntimeError(f"[{agent_name}] 新链接目标校验失败：{new_link}")
+        migrated_links.append({"agent": agent_name, "destination": str(new_link), "source": str(new)})
+
+    print(json.dumps({
+        "status": "renamed",
+        "old": str(old),
+        "new": str(new),
+        "backups": backups,
+        "migratedLinks": migrated_links,
+    }, ensure_ascii=False, indent=2))
     return 0
 
 
 def delete(args):
     valid_name(args.name)
-    source, discovery, backup = paths(args.repo)
+    repo = args.repo.resolve(strict=True)
+    source, discovery, backup = paths(repo)
     root = source / args.name
     local_only = False
     if not root.is_dir() and args.allow_local_only:
@@ -189,38 +693,58 @@ def delete(args):
         local_only = True
     if not root.is_dir() or is_link(root):
         raise RuntimeError("未找到普通 Skill 源目录；不处理链接")
-    roots = [discovery, Path.home() / ".agents/skills", Path.home() / ".claude/skills", Path.home() / ".cursor/skills"]
-    links = []
-    for directory in roots:
+    root_resolved = root.resolve()
+
+    agent_roots = all_known_agent_roots(repo, local_override=args.local_config, codex_skills_root=args.codex_skills_root)
+    links: list[tuple[str, Path]] = []
+    preserved: list[dict] = []
+    seen_entries: set[str] = set()
+    for agent_name, directory in sorted(agent_roots.items()):
         entry = directory / args.name
-        if entry == root:
+        key = os.path.normcase(os.path.normpath(str(entry)))
+        if key in seen_entries or same_path(entry, root):
             continue
-        if os.path.lexists(entry) and is_link(entry) and entry.resolve() == root.resolve():
-            links.append(entry)
-        elif os.path.lexists(entry):
-            print(f"保留不匹配的入口：{entry}")
+        seen_entries.add(key)
+        if not os.path.lexists(entry):
+            continue
+        if is_link(entry) and same_path(read_link_target(entry), root_resolved):
+            links.append((agent_name, entry))
+        else:
+            preserved.append({"agent": agent_name, "entry": str(entry), "reason": "mismatched target or ordinary directory"})
+
     backup_path = backup / f"{args.name}-{time.time_ns()}"
-    print(json.dumps({"source": str(root), "backup": str(backup_path), "links": list(map(str, links)), "apply": args.apply}, ensure_ascii=False, indent=2))
+    print(json.dumps({
+        "source": str(root),
+        "backup": str(backup_path),
+        "links": [{"agent": a, "path": str(p)} for a, p in links],
+        "preserved": preserved,
+        "apply": args.apply,
+    }, ensure_ascii=False, indent=2))
     if not args.apply:
         return 0
-    manifest_path = args.repo / "skill-links.json"
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8-sig"))
-    if not local_only:
-        status = run(git(), "-C", str(args.repo), "status", "--porcelain", "--", str(root)).stdout
+
+    manifest_path = repo / "skill-links.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8-sig")) if manifest_path.is_file() else {}
+    if not local_only and not args.allow_dirty:
+        status = run(git(), "-C", str(repo), "status", "--porcelain", "--", str(root)).stdout
         if status.strip():
-            raise RuntimeError("目标 Skill 有本地改动，停止删除")
+            raise RuntimeError("目标 Skill 有本地改动，停止删除（如确认清理未提交测试 Skill，请显式加 --allow-dirty）")
     if any(is_link(item) for item in root.rglob("*")):
         raise RuntimeError("源包含链接，停止删除以避免跨目录操作")
+
     backup.mkdir(parents=True, exist_ok=True)
     shutil.copytree(root, backup_path)
-    def hashes(folder):
+
+    def hashes(folder: Path):
         return {p.relative_to(folder).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in folder.rglob("*") if p.is_file()}
+
     if not (backup_path / "SKILL.md").is_file() or hashes(root) != hashes(backup_path):
         raise RuntimeError("备份校验失败；未删除源")
-    for entry in links:
-        if not is_link(entry) or entry.resolve() != root.resolve():
+
+    for _, entry in links:
+        if not is_link(entry) or not same_path(read_link_target(entry), root_resolved):
             raise RuntimeError(f"入口发生变化：{entry}")
-        entry.rmdir() if os.name == "nt" else entry.unlink()
+        remove_link(entry)
     shutil.rmtree(root)
     if args.name in manifest.get("localOnlySkills", []):
         manifest["localOnlySkills"].remove(args.name)
@@ -229,15 +753,177 @@ def delete(args):
     return 0
 
 
+def upload_check(args):
+    repo = args.repo.resolve(strict=True)
+    cfg = config(repo)
+    source = resolve(repo, cfg["paths"]["sourceRoot"])
+    branch = cfg["repository"]["branch"]
+    issues = []
+    warnings = []
+
+    current_branch = run(git(), "-C", str(repo), "branch", "--show-current").stdout.strip()
+    if current_branch != branch:
+        issues.append(f"当前分支为 {current_branch}，与配置分支 {branch} 不一致")
+
+    diff_check = subprocess.run([git(), "-C", str(repo), "diff", "--check"], capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if diff_check.returncode != 0:
+        issues.append(f"git diff --check 存在空白问题：{diff_check.stdout.strip()}")
+
+    remote_state = "skipped"
+    if not args.offline:
+        try:
+            ls_out = run(git(), "-C", str(repo), "ls-remote", "origin", f"refs/heads/{branch}", timeout=10).stdout.strip()
+            if ls_out:
+                remote_sha = ls_out.split()[0]
+                anc = subprocess.run([git(), "-C", str(repo), "merge-base", "--is-ancestor", remote_sha, "HEAD"], capture_output=True)
+                if anc.returncode != 0:
+                    issues.append(f"远端分支 origin/{branch} ({remote_sha[:7]}) 已前进或分叉，请先同步")
+                    remote_state = "diverged_or_behind"
+                else:
+                    remote_state = "ok"
+            else:
+                remote_state = "unborn_remote"
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+            warnings.append(f"无法检查远端提交：{exc}")
+            remote_state = "unreachable"
+
+    target_skills = list(args.skill) if args.skill else []
+    if not target_skills:
+        porcelain = run(git(), "-C", str(repo), "status", "--porcelain", "--", cfg["paths"]["sourceRoot"]).stdout
+        src_prefix = cfg["paths"]["sourceRoot"].replace("\\", "/").rstrip("/") + "/"
+        found = set()
+        for line in porcelain.splitlines():
+            rel = line[3:].strip().strip('"')
+            if " -> " in rel:
+                rel = rel.split(" -> ", 1)[1].strip('"')
+            if rel.startswith(src_prefix):
+                found.add(rel[len(src_prefix):].split("/", 1)[0])
+        target_skills = sorted(found)
+
+    migration = load_migration_module()
+    checked_skills = []
+    for skill_name in target_skills:
+        skill_dir = source / skill_name
+        if not skill_dir.is_dir():
+            issues.append(f"待检查 Skill 不存在：{skill_dir}")
+            continue
+        skill_md = skill_dir / "SKILL.md"
+        if not skill_md.is_file():
+            issues.append(f"缺少 SKILL.md：{skill_dir}")
+            continue
+        parsed_name, _ = migration.parse_frontmatter(skill_md.read_text(encoding="utf-8-sig"))
+        if parsed_name != skill_name:
+            issues.append(f"SKILL.md frontmatter name ({parsed_name!r}) 与目录名 {skill_name!r} 不一致")
+        for f in skill_dir.rglob("*"):
+            if not f.is_file() or "__pycache__" in f.parts:
+                continue
+            try:
+                content = f.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError):
+                continue
+            for m in SECRET_SCAN_RE.finditer(content):
+                issues.append(f"疑似敏感信息命中：{f.relative_to(repo).as_posix()} ({m.group(0)[:24]}...)")
+        checked_skills.append(skill_name)
+
+    print(json.dumps({
+        "status": "failed" if issues else "ok",
+        "branch": current_branch,
+        "remote": remote_state,
+        "skills": checked_skills,
+        "issues": issues,
+        "warnings": warnings,
+    }, ensure_ascii=False, indent=2))
+    return 1 if issues else 0
+
+
 def main():
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest="command", required=True)
-    p = sub.add_parser("probe"); p.add_argument("--url", required=True); p.add_argument("--timeout", type=int, default=8); p.set_defaults(fn=probe)
-    p = sub.add_parser("bootstrap"); p.add_argument("--repo", type=Path, required=True); p.add_argument("--url", default=""); p.add_argument("--branch", default="main"); p.add_argument("--visibility", choices=["private", "public"], default="private"); p.add_argument("--offline", action="store_true"); p.add_argument("--create", action="store_true"); p.add_argument("--github-name"); p.add_argument("--timeout", type=int, default=8); p.set_defaults(fn=bootstrap)
-    p = sub.add_parser("validate"); p.add_argument("--repo", type=Path, required=True); p.add_argument("--codex-skills-root", type=Path); p.set_defaults(fn=validate)
-    p = sub.add_parser("reconcile"); p.add_argument("--repo", type=Path, required=True); p.add_argument("--codex-skills-root", type=Path); p.set_defaults(fn=reconcile)
-    p = sub.add_parser("rename"); p.add_argument("old"); p.add_argument("new"); p.add_argument("--repo", type=Path, required=True); p.set_defaults(fn=rename)
-    p = sub.add_parser("delete"); p.add_argument("name"); p.add_argument("--repo", type=Path, required=True); p.add_argument("--apply", action="store_true"); p.add_argument("--allow-local-only", action="store_true"); p.set_defaults(fn=delete)
+
+    p = sub.add_parser("probe")
+    p.add_argument("--url", required=True)
+    p.add_argument("--timeout", type=int, default=8)
+    p.set_defaults(fn=probe)
+
+    p = sub.add_parser("bootstrap")
+    p.add_argument("--repo", type=Path, required=True)
+    p.add_argument("--url", default="")
+    p.add_argument("--branch", default="main")
+    p.add_argument("--visibility", choices=["private", "public"], default="private")
+    p.add_argument("--offline", action="store_true")
+    p.add_argument("--create", action="store_true")
+    p.add_argument("--github-name")
+    p.add_argument("--timeout", type=int, default=8)
+    p.add_argument("--agents", default="", help="Comma-separated agent IDs to initialize and link")
+    p.add_argument("--no-link", action="store_true", help="Clone/init repo without creating agent links")
+    p.add_argument("--local-config", type=Path)
+    p.add_argument("--codex-skills-root", type=Path)
+    p.set_defaults(fn=bootstrap)
+
+    p_agents = sub.add_parser("agents")
+    agents_sub = p_agents.add_subparsers(dest="agents_command", required=True)
+
+    pa = agents_sub.add_parser("detect")
+    pa.add_argument("--repo", type=Path, required=True)
+    pa.add_argument("--local-config", type=Path)
+    pa.add_argument("--codex-skills-root", type=Path)
+    pa.set_defaults(fn=agents_detect)
+
+    pa = agents_sub.add_parser("init")
+    pa.add_argument("--repo", type=Path, required=True)
+    pa.add_argument("--agents", default="", help="Comma-separated agent IDs (default: auto-detected installed agents)")
+    pa.add_argument("--local-config", type=Path)
+    pa.add_argument("--codex-skills-root", type=Path)
+    pa.set_defaults(fn=agents_init)
+
+    pa = agents_sub.add_parser("link")
+    pa.add_argument("--repo", type=Path, required=True)
+    pa.add_argument("--agent", action="append", default=[], help="Target agent ID; repeat or omit for all enabled agents")
+    pa.add_argument("--skill", action="append", default=[], help="Only link specified skill name(s)")
+    pa.add_argument("--exclude", action="append", default=[], help="Skip specified skill name(s)")
+    pa.add_argument("--apply", action="store_true")
+    pa.add_argument("--local-config", type=Path)
+    pa.add_argument("--codex-skills-root", type=Path)
+    pa.set_defaults(fn=agents_link)
+
+    p = sub.add_parser("validate")
+    p.add_argument("--repo", type=Path, required=True)
+    p.add_argument("--codex-skills-root", type=Path)
+    p.add_argument("--all-agents", action="store_true")
+    p.add_argument("--agent", action="append", default=[])
+    p.add_argument("--local-config", type=Path)
+    p.set_defaults(fn=validate)
+
+    p = sub.add_parser("reconcile")
+    p.add_argument("--repo", type=Path, required=True)
+    p.add_argument("--codex-skills-root", type=Path)
+    p.add_argument("--local-config", type=Path)
+    p.set_defaults(fn=reconcile)
+
+    p = sub.add_parser("rename")
+    p.add_argument("old")
+    p.add_argument("new")
+    p.add_argument("--repo", type=Path, required=True)
+    p.add_argument("--local-config", type=Path)
+    p.add_argument("--codex-skills-root", type=Path)
+    p.set_defaults(fn=rename)
+
+    p = sub.add_parser("delete")
+    p.add_argument("name")
+    p.add_argument("--repo", type=Path, required=True)
+    p.add_argument("--apply", action="store_true")
+    p.add_argument("--allow-local-only", action="store_true")
+    p.add_argument("--allow-dirty", action="store_true")
+    p.add_argument("--local-config", type=Path)
+    p.add_argument("--codex-skills-root", type=Path)
+    p.set_defaults(fn=delete)
+
+    p = sub.add_parser("upload-check")
+    p.add_argument("--repo", type=Path, required=True)
+    p.add_argument("--skill", action="append", default=[])
+    p.add_argument("--offline", action="store_true")
+    p.set_defaults(fn=upload_check)
+
     args = parser.parse_args()
     return args.fn(args)
 

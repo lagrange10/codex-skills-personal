@@ -86,7 +86,7 @@ def main():
                     break
                 parent = parent.parent
             tree = git(repo, "ls-tree", target, "--", path).stdout
-            if not tree.startswith(b"100644 blob "):
+            if not (tree.startswith(b"100644 blob ") or tree.startswith(b"100755 blob ")):
                 reasons.append(f"远端不是普通文件：{path}")
             if path in staged:
                 reasons.append(f"文件有暂存的本地改动：{path}")
@@ -134,6 +134,10 @@ def main():
             elif status != "A":
                 raise RuntimeError(f"File disappeared during sync: {path}")
             dest.write_bytes(data)
+            if os.name != "nt":
+                tree = git(repo, "ls-tree", target, "--", path).stdout
+                if tree.startswith(b"100755 blob "):
+                    os.chmod(dest, 0o755)
         applied.append(skill)
     print(json.dumps({"status": "partial", "remote_commit": target, "applied_skills": applied,
                       "blocked": blocked, "head_advanced": False}, ensure_ascii=False, indent=2))

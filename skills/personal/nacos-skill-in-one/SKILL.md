@@ -1,6 +1,6 @@
 ---
 name: nacos-skill-in-one
-description: "管理个人 Skill 仓库及跨 Agent 迁移：在 Codex、Claude Code 等支持 SKILL.md 的 Agent 间接入本地 Skill，并处理发现路径、同名冲突与验证；也支持 Git 仓库的初始化、纳管、发布和跨机器同步，以及备份后删除纳管 Skill 并同步生效。"
+description: "管理个人 Skill 仓库及跨设备、跨 Agent（Codex、Claude Code、Antigravity、WorkBuddy、Cursor 等）迁移：支持本机多 Agent 配置与联动链接、改名、删除、校验，以及 Git 仓库的初始化、纳管、上传预检发布和跨平台安全同步。"
 ---
 
 # GitHub Skill Sync Workflow
@@ -9,7 +9,8 @@ description: "管理个人 Skill 仓库及跨 Agent 迁移：在 Codex、Claude 
 
 ## Authority
 
-- Repository and path values: `<repo>/nacos.config.json`
+- Repository and shared contract: `<repo>/nacos.config.json`
+- Machine-local multi-Agent config (gitignored): `<repo>/nacos.local.json`（记录本机启用的 Codex、Claude Code、Antigravity、WorkBuddy、Cursor 等发现目录，不随 Git 推送）
 - Canonical content: `paths.sourceRoot` in the config
 - Local Codex discovery: `paths.codexSkillsRoot/personal` in the config
 - Link contract: `<repo>/skill-links.json`
@@ -61,12 +62,17 @@ Use an explicit mode when the user provides one:
 
 1. 根据用户指定的源 Agent、目标 Agent 和工作区确定范围。核对目标 Agent 当前文档支持的发现位置、名称、frontmatter 和符号链接行为；区分个人、项目和插件 Skill。插件或运行时绑定的 Skill 仅在目标 Agent 的对应能力已确认可用时接入，不能把 Codex 私有工具当成 Claude Code 能力。
 2. 先确定并核验唯一真实源，再枚举实际源文件并识别同名 Skill。已纳管个人 Skill 必须选择本机仓库的 `paths.sourceRoot`，不得选择其他 Agent 的发现目录作为权威源；未纳管 Skill 如需跨机器发布，先经授权执行 `adopt`，只做本机接入时可使用已确认的原始源。项目 Skill 接入项目范围，个人 Skill 接入目标用户的个人范围；不要把公司项目 Skill 上传到个人仓库，也不要将项目专用 Skill 默默变成全局 Skill。对于 Windows，使用目录 Junction 直接指向原始 Skill，确保 `scripts/`、`references/` 等配套文件仍可访问。
-3. 使用本 Skill 的 `scripts/migrate-agent-skills.py`；先不带 `--apply` 预览，再按目标实际范围执行。`--source` 可重复，`--canonical-root` 必须明确列出允许的真实源根目录且可重复；源目录解析后不在这些根目录内的 Skill 作为冲突报告，不创建链接。`--max-depth` 控制分组目录搜索深度；`--exclude` 可跳过同名冲突。脚本按 frontmatter 的 `name` 建立扁平入口，多个不同来源同名、目标已有不同内容时只报告冲突，不修改现有文件。完成后再次执行以检查幂等性。
+3. 多 Agent 统一管理可直接通过 `scripts/manage.py agents`（底层调用 `scripts/migrate-agent-skills.py`）执行：先 `detect` 只读查看本机已安装的 Codex、Claude Code、Antigravity、WorkBuddy、Cursor 等目录状态，再用 `init` 生成未跟踪的本机配置 `nacos.local.json`，最后用 `link` 先预览再加 `--apply` 批量接入（支持 `--agent` 与 `--skill` 精确筛选）。脚本支持 `SKILL.md` frontmatter `metadata` 中可选的 `os` / `agents` 兼容过滤，并扫描 Skill 目录内所有 `.md` 文件的越界相对链接；冲突一律报告并保留原状，绝不覆盖普通目录。
 
 ```powershell
-python -X utf8 <skill-dir>/scripts/migrate-agent-skills.py --source <source-skill-root> --canonical-root <canonical-source-root> --destination <target-skill-root> --max-depth 3
-python -X utf8 <skill-dir>/scripts/migrate-agent-skills.py --source <source-skill-root> --canonical-root <canonical-source-root> --destination <target-skill-root> --max-depth 3 --apply
+python -X utf8 <skill-dir>/scripts/manage.py agents detect --repo <repo>
+python -X utf8 <skill-dir>/scripts/manage.py agents init --repo <repo> --agents codex,claude-code,antigravity,workbuddy
+python -X utf8 <skill-dir>/scripts/manage.py agents link --repo <repo>
+python -X utf8 <skill-dir>/scripts/manage.py agents link --repo <repo> --apply
+python -X utf8 <skill-dir>/scripts/manage.py validate --repo <repo> --all-agents
 ```
+
+也可直接调用底层 `scripts/migrate-agent-skills.py` 对任意自定义源和目标目录预览/应用（`--source`、`--canonical-root`、`--destination`、`--max-depth`、`--skill`、`--exclude`、`--agent-id`、`--apply`）。完成后再次预览以验证幂等性。
 
 4. 检查每个入口的目标、`SKILL.md`、配套文件和跨 Skill 的相对引用；脚本的 `warnings` 列出在源目录有效、从入口路径直接访问无效的 Markdown 引用。让目标 Agent 先解析 Junction 的真实目标，再基于真实目录读取这些引用，并实际验证；不要仅凭添加说明就声称引用已可用。Claude Code 中个人同名 Skill 优先于项目 Skill，冲突必须明确处理，不能误报为已接入。按目标 Agent 文档重启或新建会话，核对该 Agent 的实际发现结果和至少一个涉及配套文件的 Skill。链接创建成功本身不代表目标 Agent 已加载，也不代表另一个 Agent 的工具、授权、Hook 或插件已迁移。
 5. 记录来源、目标、已接入数量、同名冲突、无法兼容的工具以及验证结果。发现依赖绝对路径或 Agent 专属工具的 Skill，保留原文并报告限制；仅在用户授权修改该 Skill 时进行适配。
@@ -105,7 +111,7 @@ python <skill-dir>/scripts/manage.py delete <skill> --repo <repo>
 
 4. 用户确认后追加 `--apply` 执行。脚本按顺序处理：
    - 将仓库源目录复制到 `paths.backupRoot\<skill>-<timestamp>`，校验备份文件数与源一致且包含 `SKILL.md`；备份失败时停止，不删除源。
-   - 只移除解析目标等于该源目录的目录链接，包括 Codex 入口以及 `.agents\skills`、`.claude\skills`、`.cursor\skills` 等已知发现目录中的同名入口。
+   - 只移除解析目标等于该源目录的目录链接（含指向该源的悬空链接），自动覆盖本机 `nacos.local.json` 中已配置的全部 Agent 以及 Codex、`.claude/skills`、`.gemini/config/skills`（Antigravity）、`.workbuddy/skills`（WorkBuddy）、`.cursor/skills` 和 `.agents/skills` 中的同名入口。
    - 删除仓库源目录。
    - 从 `skill-links.json` 的 `localOnlySkills` 移除该名称（如果存在）。
 5. 普通目录、同名不同源、错误链接或指向外部目标的入口一律报告冲突并保留，不删除。
@@ -133,7 +139,7 @@ Skill 内部自动执行清单对账，让 `skill-links.json` 与当前本机发
 Agent 首次使用时先读取现有 `nacos.config.json`；缺失时只向用户询问仓库 URL（或 owner/name）和本机仓库目录，其余路径使用默认值并展示后再写入。
 
 1. 先用 Git Credential Manager 或 `gh auth login` 完成 GitHub 登录，不把凭证写入配置。
-2. 已有仓库时执行：`python <skill-dir>/scripts/manage.py bootstrap --url <url> --repo <local-root>`；公开仓库无需额外凭证。
+2. 已有仓库时执行：`python <skill-dir>/scripts/manage.py bootstrap --url <url> --repo <local-root>`（克隆后默认自动初始化本机 `nacos.local.json` 并为本机探测到的已安装 Agent 建立目录链接；可用 `--agents codex,claude-code,antigravity,workbuddy` 指定范围，或加 `--no-link` 仅克隆）。公开仓库无需额外凭证。
 3. 需要新建 GitHub 仓库时执行：`python <skill-dir>/scripts/manage.py bootstrap --repo <local-root> --github-name <owner/name> --visibility public|private --create`；默认 `private`，公开发布必须显式指定 `--visibility public`。
 4. 脚本生成的 `nacos.config.json` 是该电脑的路径配置；跨电脑只需为每台电脑设置自己的 `LocalRoot`，仓库内的相对源目录保持不变。
 
@@ -171,7 +177,7 @@ Git 配置检查只对当前任务需要的仓库生效。不要因为一次上�
 1. 读取 `<repo>\nacos.config.json`，解析远端 URL、分支、`paths.sourceRoot` 和目标 Skill 相对路径；上传源只能是仓库信源目录，不能是 `.codex\skills` 发现目录的副本。
 2. 先执行 `reconcile`；如果 `skill-links.json` 发生变化，将它纳入本次变更清单。
 3. 确认目标文件清单：单目标上传只包含该 Skill 目录内的预期文件及必要的 `skill-links.json`；全量上传包含所有检测到变更的个人 Skill 目录及清单文件，除此之外不得混入其他文件。没有实际变更时停止上传。
-4. 运行仓库提供的 `quick_validate.py`；若仓库没有该脚本，执行等价的 frontmatter、文件存在性和脚本语法校验，并明确记录替代校验。
+4. 运行 `python <skill-dir>/scripts/manage.py upload-check --repo <repo>`（检查分支、远端前进、`git diff --check`、frontmatter 与常见密钥/私网泄露），并运行 `quick_validate.py`；若仓库没有该脚本，执行等价的 frontmatter、文件存在性和脚本语法校验，并明确记录替代校验。
 5. 检查 diff 或待上传内容，不得包含公司代码、内部路径、凭证、Token 或不属于本 Skill 的文件。
 6. 读取远端当前提交或目标文件版本，发现远端已前进且本地基于旧版本时停止，不覆盖远端改动。
 7. 在实际提交前向用户说明目标仓库、分支、文件清单和 AI 选定的上传方式；提交后记录 commit SHA、Skill 名称和验证结果。
@@ -227,7 +233,7 @@ Git 配置、Git 上传和 `gh` 均不可用时，记录各自失败原因，最
 用户要求更名时，`nacos-skill-in-one rename <old> <new>` 必须作为一次迁移完成：
 
 1. 执行 `python <skill-dir>/scripts/manage.py rename <old> <new> --repo <repo>`。
-2. 脚本将仓库目录和 frontmatter 一起改名，将旧 Junction 移到 `%USERPROFILE%\\.codex\\skill-link-backups\\<old>`，再创建指向新目录的 Junction。
+2. 脚本将仓库目录和 frontmatter 一起改名，备份 Codex 旧 Junction 并同步迁移本机所有已配置及已知 Agent（Codex、Claude Code、Antigravity、WorkBuddy、Cursor、`.agents`）中指向旧源的链接，避免留下悬空死链。
 3. 运行接入方流程并校验新路径、目标和提交号。
 
 此流程不复制 Skill 内容；迁移后仓库新目录仍是唯一信源。
@@ -246,7 +252,7 @@ Git 配置、Git 上传和 `gh` 均不可用时，记录各自失败原因，最
 
 接入方负责把已发布版本接入本机：
 
-1. 执行 `python -X utf8 <skill-dir>/scripts/update-personal-skills.py --repo <repo>`。它先 fetch 并对照本地暂存、未暂存、未跟踪文件和发现入口；历史分叉时停止。同一 Skill 有本地改动、发现入口冲突或远端删除时，保留整个 Skill 并列出原因；其他安全的 Skill 继续同步。完整同步时才快进 Git 分支。
+1. 执行 `python -X utf8 <skill-dir>/scripts/update-personal-skills.py --repo <repo>`（配置了 `nacos.local.json` 或加 `--all-agents` 时会自动同步所有已启用 Agent 的链接）。底层 `safe-sync.py` 先 fetch 并对照本地暂存、未暂存、未跟踪文件和发现入口（同时兼容 `100644` 普通文件与跨平台 `100755` 可执行脚本）；历史分叉时停止。同一 Skill 有本地改动、发现入口冲突或远端删除时，保留整个 Skill 并列出原因；其他安全的 Skill 继续同步。完整同步时才快进 Git 分支。
 2. 部分同步只更新安全 Skill 的工作区文件，不移动 HEAD 或暂存区；因此这些文件可能显示为本地变更，**不能声称仓库已完整同步，也不能把它们当作用户改动上传**。处理冲突后重新执行预检；若文件已与远端一致但仍阻止 Git 快进，报告具体路径，协助用户处理，不能假称重新运行一定完成。公共文件在部分同步时暂缓；远端删除涉及本地删除时，先取得用户明确批准。
 3. 脚本对非阻塞 Skill 预览并创建 Codex Junction；普通目录、错误链接和同名不同源入口均保留并报告。其他 Agent 分别使用各自的发现目录重复执行，所有入口都直接指向本机仓库中的源目录。`<sourceRoot>` 使用本机配置的 `paths.sourceRoot`，不使用另一个 Agent 的发现目录作为源：
 

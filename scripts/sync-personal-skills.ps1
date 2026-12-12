@@ -7,6 +7,10 @@ param(
     [switch]$ReplaceMismatchedJunction
 )
 
+if ($Copy) {
+    throw 'Copy mode is not supported; use directory links.'
+}
+
 . (Join-Path $PSScriptRoot 'skill-config.ps1')
 $config = Get-SkillConfig -RepoRoot $RepoRoot -ConfigPath $ConfigPath
 if (-not $PSBoundParameters.ContainsKey('CodexSkillsRoot')) {
