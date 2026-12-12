@@ -8,5 +8,8 @@
   "node_bin": "",
   "agy_proxy": "",
   "agy_profiles_dir": "",
-  "state_dir": ""
+  "state_dir": "",
+  "remote_tcp_port": "",
+  "remote_target_port": "",
+  "remote_health_port": ""
 }

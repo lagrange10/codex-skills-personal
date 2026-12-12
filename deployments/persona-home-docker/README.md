@@ -1,6 +1,8 @@
 # Persona 家庭 Docker 部署
 
-用官方 Compose 在个人设备上部署一个新的 Persona Hub。Hub 管理手机和电脑的连接，执行任务的电脑通过 Persona Link 接入，Codex 在该电脑上运行。部署包固定使用本次验证过的 Persona v0.12.0，包含官方 Compose、扩展沙箱配置和安全的本机起步配置。
+用官方 Compose 在个人设备上部署一个新的 Persona Hub。Hub 管理手机和电脑的连接，执行任务的电脑通过 Persona Link 接入，Codex 等 Agent 在该电脑上运行。本目录保存的模板基于历史验证过的 Persona v0.12.0，提供架构背景、扩展沙箱配置和安全的本机起步参考；**首次新装请先核验 Persona 官方最新稳定发行版及对应 Compose、镜像、Link 与手机端兼容性**，不要直接照搬固定旧标签。
+
+本仓库在 Windows 上将 **首次本机部署**、**日常本机启动** 和 **按需手机远程接入** 分开管理：日常启动与按需手机接入操作以 [Windows 启动说明](../../skills/personal/persona-startup/extensions/windows-start/README.md) 为准，本文保留家庭部署的架构背景与独立 Linux/NAS 步骤。
 
 ## 1. 在家启动 Hub
 
@@ -36,19 +38,31 @@ PERSONA_TLS_PORT=192.168.1.50:18662
 
 ### Tailscale 远程访问
 
-在家里的 Hub 主机和个人手机安装 Tailscale，分别登录并加入同一个 tailnet。WSL2 安装时按 Ubuntu 版本使用 Tailscale 官方软件源。Android 可从应用商店安装，若商店无法下载，可从 [Tailscale 官方软件包站](https://pkgs.tailscale.com/stable/#android)下载 APK 并按其 SHA-256 文件核对。
+手机远程访问属于可选的按需能力，不要求随本机日常启动默认开启。在家里的 Hub 主机和个人手机安装 Tailscale，分别登录并加入同一个 tailnet。WSL2 安装时按 Ubuntu 版本使用 Tailscale 官方软件源；Android 可从应用商店安装，若商店无法下载，可从 [Tailscale 官方软件包站](https://pkgs.tailscale.com/stable/#android)下载 APK 并按其 SHA-256 文件核对。
 
-保持 Compose 的两个端口都绑定本机。在 Hub 主机运行以下命令，用 Tailscale Serve 把私有网络的 TCP 18662 转发到 Persona 的 TLS 端口。
+保持 Compose 的两个端口都绑定本机，使用 Tailscale Serve 把私有网络的 TCP 18662 转发到 Persona 的本机 TLS 端口（仅在 tailnet 内生效，**不要开启 Funnel 或公开互联网入口**）：
+
+- **Windows + WSL2 主机（推荐统一入口）**：先完成日常本机启动确认 Hub 健康，再按需运行独立脚本 [`start_persona_remote.py`](../../skills/personal/persona-startup/extensions/windows-start/start_persona_remote.py)（说明见 [Windows 按需手机远程接入](../../skills/personal/persona-startup/extensions/windows-start/README.md#按需手机远程接入tailscale-serve)），自动核对 Hub 健康、Tailscale 登录与 Serve 冲突并保持幂等：
+
+```powershell
+python .\skills\personal\persona-startup\extensions\windows-start\start_persona_remote.py --config <配置路径> --check
+python .\skills\personal\persona-startup\extensions\windows-start\start_persona_remote.py --config <配置路径>
+```
+
+- **独立 Linux / NAS 主机**：在 Hub 主机直接核对并建立相同的私网 TCP 转发（先检查现有 `tailscale serve status`，避免覆盖同端口已有规则）：
 
 ```sh
 tailscale ip -4
+tailscale serve status
 sudo tailscale serve --bg --tcp=18662 tcp://127.0.0.1:18662
 tailscale serve status
 ```
 
-手机使用 `https://<Hub 的 Tailscale IPv4>:18662`。这是 TCP 转发，Persona 的 TLS 和配对指纹仍从 Hub 来，手机应核对指纹。Serve 在 tailnet 内提供入口。若要让新配对链接包含此地址，将运行目录的 `PERSONA_PUBLIC_URL` 更新为这个 HTTPS 地址并运行 `docker compose up -d`。如果此前已配对，也可在 Persona App 的「设置 → 连接」把此地址加为候选地址。关掉 Wi-Fi、使用移动数据，并断开 USB 转发，再检查 Persona 显示「已连接」和正在使用的地址。
+手机使用 `https://<Hub 的 Tailscale IPv4>:18662`。这是 raw TCP 转发，Persona 的 TLS 和配对指纹仍从 Hub 来，手机应核对指纹。若要让新配对链接包含此地址，将运行目录的 `PERSONA_PUBLIC_URL` 更新为这个 HTTPS 地址并运行 `docker compose up -d`。如果此前已配对，也可在 Persona App 的「设置 → 连接」把此地址加为候选地址。
 
-### 获取配对码
+验证手机远程访问时应**分层报告**：分别确认电脑端私网入口、手机网络端口连通、手机 App 配对以及手机 App 实际收发对话。若为移动数据验证关闭手机 Wi-Fi 并断开 USB 转发，先记录原始状态并在测试后恢复 Wi-Fi；仅测通移动数据端口不能等同于移动数据实际对话已通过。
+
+### 获取配对码与 Android 端核对
 
 在 Hub 主机的运行目录执行：
 
@@ -56,7 +70,7 @@ tailscale serve status
 docker compose exec edge personad hub pair
 ```
 
-用 Persona App 扫码或打开配对链接。先确认 Hub 地址和公钥指纹，再确认配对。Docker 版从 `edge` 服务生成配对码。Android APK 和发布清单可从 [Persona v0.12.0 官方发布页](https://github.com/nwverse/persona/releases/tag/v0.12.0)取得。
+排查或安装 Android 端时，不能仅凭包名包含 `persona` 判断：现场实测应用包名为 `com.chirpet.jarvis`，组件位于 `persona.android`；不同版本以实际设备为准。用 Persona App 扫码或打开配对链接前，先检查 App 当前是否已配对其他 Hub，核对目标地址和公钥指纹；若界面提示替换当前配对，先确认其对现有连接的影响后再操作。Docker 版从 `edge` 服务生成配对码；请勿将配对链接或令牌写入仓库或共享日志。新装 Android APK 与发布清单应优先从 [Persona 官方发布页](https://github.com/nwverse/persona/releases) 获取最新稳定版（历史验证版参考：[v0.12.0](https://github.com/nwverse/persona/releases/tag/v0.12.0)）。
 
 ## 3. 接入执行电脑和 Codex
 
