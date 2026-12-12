@@ -26,8 +26,6 @@ ROOT = Path(__file__).resolve().parent
 CONFIG_PATH = ROOT / "persona.local.json"
 CONFIG = {}
 STATE = ROOT / ".state"
-LINK = Path.home() / ".persona" / "bin" / "persona-link.exe"
-LINK_SERVICE = LINK.with_name("persona-link-service.exe")
 GATEWAY_SCRIPT = ROOT / "Start-LocalAssistant.ps1"
 TASK_NAME = "Persona Local Stack"
 OPENER = build_opener(ProxyHandler({}))
@@ -55,6 +53,12 @@ def configured_path(key: str, default: str | None = None) -> Path | None:
         return None
     path = Path(os.path.expandvars(value)).expanduser()
     return (CONFIG_PATH.parent / path).resolve()
+
+
+def windows_program(name: str) -> Path:
+    """Use the same optional binary directory as the update script."""
+    default = Path.home() / ".persona" / "bin"
+    return (configured_path("windows_bin_dir", str(default)) or default) / name
 
 
 def run(*command: str, timeout: int = 30, check: bool = True) -> subprocess.CompletedProcess[str]:
@@ -123,7 +127,7 @@ def ensure_hub() -> None:
 
 
 def link_status() -> dict:
-    result = run(str(LINK), "status", "--json", check=False)
+    result = run(str(windows_program("persona-link.exe")), "status", "--json", check=False)
     if result.returncode != 0:
         return {}
     try:
@@ -138,22 +142,24 @@ def link_ready() -> bool:
 
 
 def ensure_link() -> None:
-    if not LINK.is_file():
-        raise RuntimeError(f"Persona Link is missing: {LINK}")
+    link = windows_program("persona-link.exe")
+    link_service = windows_program("persona-link-service.exe")
+    if not link.is_file():
+        raise RuntimeError(f"Persona Link is missing: {link}")
     if link_ready():
         logging.info("Persona Link and Windows node already online")
         return
     status = link_status()
     running = status.get("running")
     installed = status.get("service", {}).get("installed")
-    if not running and (not installed or not LINK_SERVICE.is_file()):
+    if not running and (not installed or not link_service.is_file()):
         logging.info("Installing the official Persona Link logon task")
-        run(str(LINK), "install", timeout=90)
+        run(str(link), "install", timeout=90)
     else:
         logging.info("Starting the official Persona Link task")
         run("schtasks.exe", "/Run", "/TN", "Persona Link", check=False)
         if running:
-            run(str(LINK), "reconnect", check=False)
+            run(str(link), "reconnect", check=False)
     wait_for("Persona Link and Windows node", link_ready, timeout=60)
 
 
@@ -451,7 +457,7 @@ def ensure_agy_proxy(proxy_url: str | None, profile: str = "shared", switch: boo
     with log_path.open("a", encoding="utf-8") as output:
         process = subprocess.Popen(
             [str(node), str(state["package"]), "--runtime", "agy",
-             "--agy-bin", str(agy), "--personad-bin", str(LINK.with_name("personad.exe")),
+             "--agy-bin", str(agy), "--personad-bin", str(windows_program("personad.exe")),
              "--socket", state["socket"], "--no-update"],
             env=environment, cwd=ROOT, stdin=subprocess.DEVNULL,
             stdout=output, stderr=subprocess.STDOUT,

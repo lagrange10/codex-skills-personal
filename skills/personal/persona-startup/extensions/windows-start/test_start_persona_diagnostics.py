@@ -86,6 +86,18 @@ class HerdrCodexChecks(unittest.TestCase):
             wsl.side_effect = [result('', 1)]
             self.assertFalse(startup.hub_services_ready())
 
+    def test_binary_directory_follows_configuration(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            config_file = Path(tmp) / 'config' / 'persona.local.json'
+            with patch.object(startup, 'CONFIG_PATH', config_file), \
+                 patch.object(startup, 'CONFIG', {'windows_bin_dir': '../custom-bin'}):
+                target = (Path(tmp) / 'custom-bin').resolve()
+                self.assertEqual(startup.windows_program('persona-link.exe'), target / 'persona-link.exe')
+                self.assertEqual(startup.windows_program('personad.exe'), target / 'personad.exe')
+            with patch.object(startup, 'CONFIG', {}):
+                self.assertEqual(startup.windows_program('persona-link.exe'),
+                                 (Path.home() / '.persona' / 'bin' / 'persona-link.exe').resolve())
+
 
 if __name__ == "__main__":
     unittest.main()
