@@ -532,6 +532,8 @@ def main() -> int:
             CONFIG = json.loads(CONFIG_PATH.read_text(encoding="utf-8-sig"))
             if not isinstance(CONFIG, dict) or any(not isinstance(value, str) for value in CONFIG.values()):
                 raise ValueError("Expected a JSON object with string values")
+        configured_port("gateway_port", 18766)
+        configured_port("hub_tls_port", 18662)
         STATE = configured_path("state_dir", str(ROOT / ".state"))
         STATE.mkdir(parents=True, exist_ok=True)
     except (OSError, ValueError) as error:
