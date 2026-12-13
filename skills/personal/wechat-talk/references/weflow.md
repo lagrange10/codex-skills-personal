@@ -52,7 +52,7 @@ weflow export messages "<会话 ID>" --start "<起始日期>" --end "<结束日�
 - 如仅需补解个别或小批量图片，也可按需使用：
   - `weflow image decrypt --session "<会话 ID>" --md5 "<MD5>" --create-time <秒> --no-data-url --force --json`（或 `--dat-name "<文件名>"`）
   - `weflow image resolve-batch '<JSON 数组>' --json`
-- 可配合通用脚本 `scripts/weflow_media_manifest.py` 解析导出的 JSON，统计图片消息总数、成功解密的可读图片数、未下载/无法解密数，并列出每张图片的前后文字上下文，再用多模态 `read_file` 逐张核查。
+- **按上下文自主挑图核查（默认省 token 原则）**：配合通用脚本 `scripts/weflow_media_manifest.py` 解析导出的 JSON，统计图片消息总数、成功解密的可读图片数、未下载/无法解密数，并列出每张图片的前后文字上下文后，**Agent 默认按主题相关性自主挑图**——优先只对与分析目标高度相关的关键候选图片调用多模态 `read_file`，主动跳过明显无关的日常、刷屏或无关主题图片以节省视觉 token 与耗时（仅在用户明确要求全量看图，或区间图片总数较少且无法从上下文排除时才逐张全看）。交付时须如实分开汇报图片总数、实看关键图数、主动跳过无关图数与未下载/损坏数。
 
 ### 3. 原图缺失与 hook 安全边界
 
