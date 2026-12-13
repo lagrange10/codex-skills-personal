@@ -1,0 +1,63 @@
+---
+name: net-guard-kit
+description: Windows 代理与 TUN 模式防“送中”网络环境体检、IPv6 直连泄露封堵、Clash TUN DNS / Fake-IP 自动修复与前后对比工具包（纯 Python 标准库，跨电脑即用）。当用户要求检查代理/TUN 网络环境、排查 Google/AI 服务账号送中或真实 IP 泄露、解决 DNS 11 秒卡顿与污染、关闭物理网卡 IPv6 或在新电脑快速核验代理环境时使用。
+---
+
+# Windows 代理 / TUN 防送中网络诊断与修复 (`net-guard-kit`)
+
+本 Skill 封装了一套零外部依赖（仅使用 Python 3.10+ 标准库）的 Windows 网络体检与修复脚本，位于本目录的 `scripts/` 下，可直接在任意 Windows 电脑运行。详细独立说明见 [README.md](README.md)。
+
+## 何时使用
+
+- 排查 Google / Antigravity / Gemini / Claude / OpenAI 账号被“送中”或地区受限的网络原因。
+- 验证 Clash / Mihomo / v2ray 的 TUN 模式是否真正接管公网 IPv4，以及是否存在 **IPv6 绕过 TUN 暴露国内运营商真实 IP** 的泄露。
+- 诊断海外域名解析慢（如精准卡 11 秒）或返回运营商 DNS 污染 IP，以及 `198.18.0.2:53` TUN DNS 无响应的问题。
+- 在新电脑完成代理环境配置后做一键体检、自动修复并导出前后对比报告。
+
+## 核心脚本（均位于 `scripts/`）
+
+1. `scripts/net_check.py`（纯只读全量体检）：
+   - 模块 1：代理进程、Windows 系统代理、环境变量与本地代理端口连通性。
+   - 模块 2：TUN 虚拟网卡状态与 Windows 内核真实路由决策（`Find-NetRoute`，兼容任意网段拆分）。
+   - 模块 3：IPv4/IPv6 网卡 DNS 配置、TUN 虚拟网卡 DNS（如 `198.18.0.2:53`）UDP 探活、Fake-IP 命中与经代理 DoH 权威记录交叉污染检测。
+   - 模块 4：三路径出口对比（默认系统栈/TUN、显式本地代理、纯 IPv6 直连泄露实测）+ Cloudflare 与 Google 自身 GeoIP 地区交叉验证。
+   - 模块 5：并发测试 6 项核心服务（Google 204、Gemini Web、Google AI API、GitHub、OpenAI API、Claude Web）双路径连通性。
+2. `scripts/toggle_nic_ipv6.py`（物理网卡 IPv6 开关）：
+   - 自动识别物理网卡（以太网 / WLAN），跳过 Clash / VMware / WSL 等虚拟网卡。
+   - 支持 `--status`（查看）、`--disable`（关闭并刷新 DNS 缓存）、`--enable`（一键恢复）；非管理员时自动弹出标准 UAC 提权窗口。
+3. `scripts/fix_clash_dns_tun.py`（Clash TUN DNS / Fake-IP / IPv6 修复）：
+   - 自动发现 `%USERPROFILE%\.config\clash` 下当前激活的 Profile，仅替换 `ipv6` / `dns` / `tun` 区块，原封不动保留 `proxies` / `proxy-groups` / `rules`。
+   - 写盘前先用核心 `-t` 校验语法、自动生成 `.bak` 备份、通过本地 REST API 无感热重载并自动恢复所有策略组原有节点选择，随后探活 `198.18.0.2:53`。
+   - 支持 `--dry-run` 预览与 `--restore <bak>` 一键回滚。
+4. `scripts/net_diff.py`（前后对比）：
+   - 对比两次 `net_check.py --json-out` 导出的 JSON 报告，直观展示每项状态迁移（如 `WARN -> PASS`）与待整改项清零情况。
+
+## 标准执行流程
+
+1. **先只读体检并保留改前快照**（日志与报告写入临时目录或用户工作区，不写入 Skill 目录）：
+   ```powershell
+   python "<skill-dir>\scripts\net_check.py" --json-out "$env:TEMP\net_before.json"
+   ```
+2. **按实测告警对症修复**（修改系统或配置前向用户说明将执行的动作；不默认改无告警项）：
+   - 若实锤 IPv6 直连泄露或公网 IPv6 路由直出物理网卡：
+     ```powershell
+     python "<skill-dir>\scripts\toggle_nic_ipv6.py" --status
+     python "<skill-dir>\scripts\toggle_nic_ipv6.py" --disable
+     ```
+   - 若 TUN DNS（`198.18.0.2:53`）无响应、存在 DNS 污染或 11 秒慢查询：
+     ```powershell
+     python "<skill-dir>\scripts\fix_clash_dns_tun.py" --dry-run
+     python "<skill-dir>\scripts\fix_clash_dns_tun.py"
+     ```
+3. **复测验收并输出改前/改后对比**：
+   ```powershell
+   python "<skill-dir>\scripts\net_check.py" --json-out "$env:TEMP\net_after.json"
+   python "<skill-dir>\scripts\net_diff.py" "$env:TEMP\net_before.json" "$env:TEMP\net_after.json"
+   ```
+
+## 安全与边界
+
+- **严格脱敏**：绝不读取或输出 Clash 的 `secret`、订阅链接、节点服务器地址或代理密码；代理环境变量含凭据时自动脱敏。
+- **不污染 Skill 仓库**：`net_check.py` 默认将日志写入 `%TEMP%\net-guard-kit-logs`，不要将本机日志或 JSON 快照存入 Skill 仓库。
+- **不绕过系统权限**：修改网卡 IPv6 必须走标准 Windows UAC 提权由用户确认；修改 Clash 配置前必须自动备份并通过语法校验。
+- **不擅自变更无关配置**：`fix_clash_dns_tun.py` 仅修改 `ipv6` / `dns` / `tun` 块，并自动恢复原有策略组选中的代理节点。

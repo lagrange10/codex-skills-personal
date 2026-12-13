@@ -1,0 +1,113 @@
+# Windows 代理 / TUN 防送中网络诊断与修复工具包 (`net-guard-kit`)
+
+一套**零第三方依赖（仅使用 Python 标准库）**、可整包复制到任意 Windows 电脑直接运行的网络体检与修复工具包。专门用于排查和解决使用 Clash / TUN 模式时常见的**真实国内 IP 泄露（IPv6 绕过）、DNS 污染与 11 秒卡顿、Google 地区误判（送中风险）**问题。
+
+---
+
+## 一、环境要求
+
+- **操作系统**：Windows 10 / 11（内置 PowerShell 5.1 即可，无需额外安装模块）
+- **Python 版本**：Python 3.10+（无需 `pip install` 任何第三方包）
+- **移植方式**：直接将整个 `net-guard-kit` 文件夹复制到另一台电脑的任意位置即可运行（**不包含任何个人账号、密钥、订阅链接或节点信息**）。
+
+---
+
+## 二、工具包目录与脚本说明
+
+| 文件 | 作用 | 是否修改系统/配置 |
+| :--- | :--- | :--- |
+| `net_check.py` | **核心全量体检脚本**：5 大模块全面检查代理、TUN 路由、DNS 污染、三路径出口（含 Google GeoIP 与 IPv6 实测）及 6 项海外/AI 服务连通性 | 否（纯只读） |
+| `fix_clash_dns_tun.py` | **Clash TUN DNS & Fake-IP 修复脚本**：自动定位当前激活的 Clash 配置文件，补齐 `tun.dns-hijack` + `fake-ip` + `ipv6: false`，语法校验通过后备份写入并无感热重载（自动保持策略组原选节点） | 是（带自动备份与一键回滚） |
+| `toggle_nic_ipv6.py` | **物理网卡 IPv6 开关脚本**：自动识别以太网 / WLAN 物理网卡（跳过虚拟网卡），支持一键查看、关闭或恢复 IPv6，堵死 IPv6 绕过 TUN 暴露国内运营商真实 IP 的漏洞 | 是（需 UAC 管理员确认，支持一键恢复） |
+| `net_diff.py` | **改前 / 改后报告对比工具**：对比两次 `net_check.py --json-out` 导出的 JSON 报告，直观展示每一项状态变化与整改结果 | 否（纯只读） |
+| `README.md` | 本使用说明书 | — |
+
+> 运行 `net_check.py` 后，默认会在系统临时目录 `%TEMP%\net-guard-kit-logs` 中生成（也可通过 `--log-dir` 自定义），不会污染 Skill 目录带时间戳的详细 `DEBUG` 日志，方便随时排障。
+
+---
+
+## 三、换到新电脑后的推荐标准操作流程（4 步搞定）
+
+打开 PowerShell 或 CMD，先 `cd` 进入本工具包目录（例如 `cd D:\tools\net-guard-kit`）：
+
+### 第 1 步：先做一次体检并保存“改前快照”
+```powershell
+python scripts\net_check.py --json-out logs\before.json
+```
+- 控制台会打印简洁的 5 大模块检查结果与**可执行改进建议**；
+- 如想在控制台看到更详细的底层调试信息，加上 `-v` 参数即可。
+
+### 第 2 步：若提示「实锤 IPv6 直连泄露 / IPv6 路由直出物理网卡」
+先查看当前网卡 IPv6 状态：
+```powershell
+python scripts\toggle_nic_ipv6.py --status
+```
+一键关闭物理网卡（以太网 / WLAN）的 IPv6 并刷新系统 DNS 缓存（若当前非管理员终端，会自动弹出 Windows UAC 授权框，点“是”即可）：
+```powershell
+python scripts\toggle_nic_ipv6.py --disable
+```
+> 随时可一键恢复：`python scripts\toggle_nic_ipv6.py --enable`
+
+### 第 3 步：若提示「TUN DNS 无响应 / 疑似 DNS 污染 / 慢查询」
+先预览将要修改的目标配置文件和配置块（不写入磁盘）：
+```powershell
+python scripts\fix_clash_dns_tun.py --dry-run
+```
+确认无误后执行修复（自动做 `-t` 语法校验、自动备份原配置、热重载并自动恢复你原来选中的代理节点）：
+```powershell
+python scripts\fix_clash_dns_tun.py
+```
+> **提示**：如日后更新机场订阅后配置被覆盖，再次运行 `python scripts\fix_clash_dns_tun.py` 即可重新注入并热重载。
+> 如需回滚到修改前，脚本执行完毕会打印对应的 `--restore` 完整回滚命令。
+
+### 第 4 步：复测验收并对比前后变化
+```powershell
+python scripts\net_check.py --json-out logs\after.json
+python scripts\net_diff.py logs\before.json logs\after.json
+```
+目标健康状态：**5 项全部 `PASS`、`Fake-IP` 全命中、DNS 延迟个位数毫秒、IPv6 零泄露、Google GeoIP 为目标海外地区（非 `CN`/`HK`）、核心服务 `6/6` 双路径全通**。
+
+---
+
+## 四、各脚本常用参数速查
+
+### 1. `net_check.py`
+```powershell
+python scripts\net_check.py --help
+```
+- `--proxy-port 7890`：手动指定本地代理端口（默认自动从系统代理推导，缺省 `7890`）
+- `--timeout 8.0`：单次 HTTP 请求超时秒数
+- `--skip-ipv6`：跳过纯 IPv6 直连泄露探测
+- `-v / --verbose`：控制台同时输出完整 `DEBUG` 日志（日志文件默认始终包含完整 `DEBUG`）
+- `--json-out logs\report.json`：额外导出结构化 JSON 报告
+
+### 2. `fix_clash_dns_tun.py`
+```powershell
+python scripts\fix_clash_dns_tun.py --help
+```
+- `--clash-dir "<目录>"`：指定 Clash 配置目录（默认 `%USERPROFILE%\.config\clash`，便携版可手动指定 `data` 目录）
+- `--profile "<路径>"`：手动指定某份 Profile YAML 文件
+- `--clash-exe "<路径>"`：手动指定 `clash-win64.exe` 或 `mihomo.exe` 用于语法校验
+- `--dry-run`：仅预览不落盘
+- `--no-reload`：仅改文件，不调用本地 REST API 重载
+- `--restore "<备份文件路径>"`：从 `.bak` 备份一键还原并重载
+
+### 3. `toggle_nic_ipv6.py`
+```powershell
+python scripts\toggle_nic_ipv6.py --help
+```
+- `--status`：查看所有网卡 IPv6 状态（默认动作）
+- `--disable`：关闭物理网卡 IPv6 并执行 `ipconfig /flushdns`
+- `--enable`：恢复物理网卡 IPv6
+- `--adapters "以太网,WLAN"`：手动指定目标网卡名称（逗号分隔）
+
+---
+
+## 五、常见问题（FAQ）
+
+1. **为什么之前开了 Clash TUN 模式，还是会暴露国内真实 IP？**
+   因为 Clash TUN 默认只接管了 IPv4 流量；如果 Windows 物理网卡开启了 IPv6，支持 IPv6 的程序会直接顺着以太网的 `::/0` 默认路由绕过 Clash，把运营商公网 IPv6（如电信 `240e:`）直接发出去。关闭物理网卡 IPv6 即可彻底堵住。
+2. **为什么之前查一个域名要卡整整 11 秒，还拿到假 IP？**
+   因为 Clash TUN 虚拟网卡把自己设为 DNS（`198.18.0.2`），但如果配置文件里没配 `tun.dns-hijack` 或没启用 `dns.enable`，`198.18.0.2:53` 就会完全无响应；Windows 苦等 11 秒超时后回退去问运营商 DNS，从而拿到被污染的假 IP。启用 `dns-hijack` 与 `fake-ip` 后即可降至 1ms 左右。
+3. **工具包是否安全？会泄露代理信息吗？**
+   所有脚本仅在本地运行，不上传任何配置。`fix_clash_dns_tun.py` 仅在内存中读取本地 API `secret` 用于触发热重载，**绝不打印任何密钥、节点服务器地址、密码或订阅链接**。
