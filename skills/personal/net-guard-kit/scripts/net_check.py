@@ -32,6 +32,12 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
+_SCRIPT_DIR = str(Path(__file__).resolve().parent)
+if _SCRIPT_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPT_DIR)
+
+import ip_purity
+
 # 允许在 Windows 控制台正常输出 UTF-8
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -78,6 +84,9 @@ class CheckConfig:
     ps_timeout: int = 10
     dns_slow_ms: float = 1500.0
     skip_ipv6_probe: bool = False
+    skip_purity: bool = False
+    purity_only: bool = False
+    target_ip: str | None = None
     max_workers: int = 6
     console_verbose: bool = False
     log_dir: Path = field(default_factory=lambda: Path(tempfile.gettempdir()) / "net-guard-kit-logs")
@@ -131,6 +140,9 @@ class CheckContext:
     proxy_port_reachable: bool = False
     tun_up: bool = False
     tun_interfaces: list[dict[str, Any]] = field(default_factory=list)
+    egress_ipv4: str = ""
+    egress_ipv6: str = ""
+    egress_countries: dict[str, str] = field(default_factory=dict)
 
     @property
     def proxy_url(self) -> str | None:
@@ -345,7 +357,7 @@ def check_proxy_and_sysproxy(ctx: CheckContext) -> CheckResult:
     """模块 1：检查代理进程、Windows 系统代理、环境变量及本地代理监听端口。"""
     log = ctx.logger
     log.info("=" * 72)
-    log.info("[模块 1/5] 检查代理进程、系统代理与本地监听端口")
+    log.info("[模块 1/6] 检查代理进程、系统代理与本地监听端口")
 
     ps_proc = (
         "Get-Process | Where-Object { $_.ProcessName -match "
@@ -435,7 +447,7 @@ def check_tun_and_routing(ctx: CheckContext) -> CheckResult:
     """模块 2：检查 TUN 虚拟网卡，并用 Find-NetRoute 实测内核对公网 IPv4/IPv6 的真实路由决策。"""
     log = ctx.logger
     log.info("=" * 72)
-    log.info("[模块 2/5] 检查 TUN 虚拟网卡与内核真实路由决策")
+    log.info("[模块 2/6] 检查 TUN 虚拟网卡与内核真实路由决策")
 
     ps_nic = (
         "Get-NetAdapter | Select-Object Name,InterfaceDescription,Status,ifIndex,LinkSpeed "
@@ -617,7 +629,7 @@ def check_dns_health(ctx: CheckContext) -> CheckResult:
     """模块 3：检查 IPv4/IPv6 网卡 DNS 配置、TUN DNS 探活，以及核心域名的耗时、Fake-IP 与客观污染比对。"""
     log = ctx.logger
     log.info("=" * 72)
-    log.info("[模块 3/5] 检查 DNS 配置 (IPv4/IPv6)、TUN DNS 探活与核心域名解析健康度")
+    log.info("[模块 3/6] 检查 DNS 配置 (IPv4/IPv6)、TUN DNS 探活与核心域名解析健康度")
 
     ps_dns = (
         "Get-DnsClientServerAddress | Where-Object { $_.ServerAddresses.Count -gt 0 } | "
@@ -905,7 +917,7 @@ def check_egress_and_geo(ctx: CheckContext) -> CheckResult:
     """模块 4：三路径出口 IP（默认栈 / 显式代理 / 纯 IPv6）+ Cloudflare & Google 自身地区交叉验证。"""
     log = ctx.logger
     log.info("=" * 72)
-    log.info("[模块 4/5] 对比三路径出口 IP 与多源地区判定（含 Google GeoIP 与 IPv6 泄露实测）")
+    log.info("[模块 4/6] 对比三路径出口 IP 与多源地区判定（含 Google GeoIP 与 IPv6 泄露实测）")
 
     # 并发执行多源出口查询，减少总等待时间
     with concurrent.futures.ThreadPoolExecutor(max_workers=ctx.config.max_workers) as ex:
@@ -992,6 +1004,25 @@ def check_egress_and_geo(ctx: CheckContext) -> CheckResult:
     else:
         log.info("  [纯 IPv6 实测] 默认栈纯 IPv6 接口不可达（无公网 IPv6 直连泄露）")
 
+    # 将主出口 IPv4/IPv6 与 Cloudflare/Google 判定存入上下文，供模块 6（IP 纯净度）复用
+    for cand in (prx_ip, def_ip, prx_cf, def_cf):
+        if cand.get("ok") and cand.get("ip"):
+            cand_ip = str(cand["ip"])
+            try:
+                addr = ipaddress.ip_address(cand_ip)
+                if addr.version == 4 and addr.is_global and not ctx.egress_ipv4:
+                    ctx.egress_ipv4 = cand_ip
+                elif addr.version == 6 and not ctx.egress_ipv6 and not identify_cn_ipv6(cand_ip):
+                    ctx.egress_ipv6 = cand_ip
+            except ValueError:
+                pass
+    cf_cc = str(prx_cf.get("country") or def_cf.get("country") or "").upper()
+    if cf_cc and cf_cc != "未知":
+        ctx.egress_countries["cloudflare"] = cf_cc
+    gg_cc = str(prx_gg.get("google_gl") or def_gg.get("google_gl") or "").upper()
+    if gg_cc and gg_cc != "未知":
+        ctx.egress_countries["google_geo"] = gg_cc
+
     # 综合告警与建议判定
     if not def_ip.get("ok") and not prx_ip.get("ok") and not def_cf.get("ok"):
         return CheckResult(
@@ -1071,7 +1102,7 @@ def check_target_services(ctx: CheckContext) -> CheckResult:
     """模块 5：并发测试核心海外/AI 服务连通性与延迟（严格区分默认栈/TUN vs 显式代理）。"""
     log = ctx.logger
     log.info("=" * 72)
-    log.info("[模块 5/5] 并发测试核心服务连通性与延迟（对比默认系统栈 vs 显式代理）")
+    log.info("[模块 5/6] 并发测试核心服务连通性与延迟（对比默认系统栈 vs 显式代理）")
 
     def probe_target(target: ServiceTarget) -> dict[str, Any]:
         r_def = ctx.http.request(target.url, proxy_url=None, method=target.method)
@@ -1144,6 +1175,48 @@ def check_target_services(ctx: CheckContext) -> CheckResult:
     )
 
 
+def check_node_purity(ctx: CheckContext) -> CheckResult:
+    """模块 6：评估当前代理节点（或指定公网 IPv4）的纯净度、原生属性、黑名单与 Google 风控状态。"""
+    log = ctx.logger
+    log.info("=" * 72)
+    log.info("[模块 6/6] 评估当前节点 IP 纯净度（类型、原生/广播、黑名单与 Google 风控）")
+
+    is_target_override = bool(ctx.config.target_ip)
+    target_ip = ctx.config.target_ip or (ctx.egress_ipv4 or None)
+    extra_countries = None if is_target_override else (ctx.egress_countries or None)
+    ipv6_hint = "" if is_target_override else ctx.egress_ipv6
+
+    report = ip_purity.evaluate_ip_purity(
+        target_ip=target_ip,
+        proxy_url=ctx.proxy_url,
+        timeout=ctx.config.http_timeout,
+        max_workers=max(ctx.config.max_workers, 8),
+        check_google_risk=not is_target_override,
+        is_current_egress=not is_target_override,
+        extra_countries=extra_countries,
+        ipv6_hint=ipv6_hint,
+        logger=log,
+    )
+
+    for line in ip_purity.format_purity_lines(report, verbose=False):
+        log.info("%s", line)
+    for bl, st in report.dnsbl_details.items():
+        log.debug("  DNSBL %-25s: %s (%s ms) %s", bl, st.get("state"), st.get("ms"), st.get("answers") or st.get("error", ""))
+
+    recs = [
+        Recommendation(f"ip_purity_{i}", msg, 2)
+        for i, msg in enumerate(report.recommendations, 1)
+    ]
+
+    return CheckResult(
+        category="节点 IP 纯净度",
+        status=report.status,
+        summary=report.summary,
+        details=asdict(report),
+        recommendations=recs,
+    )
+
+
 # ============================================================================
 # 4. 流水线编排与 CLI 入口
 # ============================================================================
@@ -1155,17 +1228,21 @@ CHECK_PIPELINE: tuple[Callable[[CheckContext], CheckResult], ...] = (
     check_dns_health,
     check_egress_and_geo,
     check_target_services,
+    check_node_purity,
 )
 
 
 def parse_args(argv: list[str] | None = None) -> CheckConfig:
     """解析命令行参数并构建 CheckConfig。"""
     parser = argparse.ArgumentParser(
-        description="本机网络环境、TUN 路由、DNS 污染与防送中泄露诊断脚本"
+        description="本机网络环境、TUN 路由、DNS 污染、防送中泄露与节点纯净度诊断脚本"
     )
     parser.add_argument("--proxy-port", type=int, default=None, help="手动指定本地代理端口（默认自动从系统代理推导，缺省 7890）")
     parser.add_argument("--timeout", type=float, default=8.0, help="单次 HTTP 请求超时秒数（默认 8.0）")
     parser.add_argument("--skip-ipv6", action="store_true", help="跳过纯 IPv6 直连泄露探测")
+    parser.add_argument("--skip-purity", action="store_true", help="跳过模块 6（当前节点 IP 纯净度评估）")
+    parser.add_argument("--purity-only", action="store_true", help="仅检查本地代理端口并测试节点 IP 纯净度")
+    parser.add_argument("--ip", type=str, default=None, help="可选：在纯净度检测中指定待测公网 IPv4")
     parser.add_argument("-v", "--verbose", action="store_true", help="在控制台显示详细 DEBUG 日志（日志文件始终包含完整 DEBUG）")
     parser.add_argument("--log-dir", type=Path, default=None, help="日志文件保存目录（默认系统临时目录 %%TEMP%%/net-guard-kit-logs）")
     parser.add_argument("--json-out", type=Path, default=None, help="可选：额外导出结构化 JSON 诊断报告的路径")
@@ -1175,6 +1252,9 @@ def parse_args(argv: list[str] | None = None) -> CheckConfig:
         proxy_port_override=args.proxy_port,
         http_timeout=args.timeout,
         skip_ipv6_probe=args.skip_ipv6,
+        skip_purity=args.skip_purity,
+        purity_only=args.purity_only,
+        target_ip=args.ip,
         console_verbose=args.verbose,
         json_out=args.json_out,
     )
@@ -1190,11 +1270,23 @@ def main(argv: list[str] | None = None) -> int:
     logger, log_path = setup_logger(cfg.log_dir, console_verbose=cfg.console_verbose)
     ctx = CheckContext(config=cfg, logger=logger, http=HttpProbeClient(default_timeout=cfg.http_timeout))
 
-    logger.info("开始执行本机网络环境全量诊断 (v2)")
+    if cfg.purity_only:
+        logger.info("开始执行节点 IP 纯净度专项检查 (--purity-only)")
+        pipeline: tuple[Callable[[CheckContext], CheckResult], ...] = (
+            check_proxy_and_sysproxy,
+            check_node_purity,
+        )
+    elif cfg.skip_purity:
+        logger.info("开始执行本机网络环境全量诊断 (v3, 已跳过节点纯净度)")
+        pipeline = tuple(fn for fn in CHECK_PIPELINE if fn is not check_node_purity)
+    else:
+        logger.info("开始执行本机网络环境全量诊断 (v3)")
+        pipeline = CHECK_PIPELINE
+
     logger.info("详细日志文件: %s", log_path)
 
     results: list[CheckResult] = []
-    for check_fn in CHECK_PIPELINE:
+    for check_fn in pipeline:
         try:
             results.append(check_fn(ctx))
         except Exception as exc:
