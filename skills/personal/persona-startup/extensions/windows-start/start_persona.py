@@ -63,7 +63,8 @@ def windows_program(name: str) -> Path:
 
 def run(*command: str, timeout: int = 30, check: bool = True) -> subprocess.CompletedProcess[str]:
     result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8",
-                            errors="replace", timeout=timeout)
+                            errors="replace", timeout=timeout,
+                            creationflags=subprocess.CREATE_NO_WINDOW)
     if check and result.returncode != 0:
         detail = (result.stderr or result.stdout).strip()[-700:]
         raise RuntimeError(f"{' '.join(command[:2])} failed: {detail}")
@@ -419,7 +420,8 @@ def ensure_agy_proxy(proxy_url: str | None, profile: str = "shared", switch: boo
     environment = agy_environment(proxy_url, profile)
     if profile != "shared":
         status = subprocess.run([str(agy), "login", "--status"], env=environment,
-                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20)
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20,
+                                creationflags=subprocess.CREATE_NO_WINDOW)
         if status.returncode != 0:
             raise RuntimeError(f"Antigravity profile {profile!r} is signed out. Run --agy-action login first.")
     active = agy_proxy_processes()
