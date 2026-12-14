@@ -7,6 +7,8 @@ real user Agent directories or remote repositories.
 from __future__ import annotations
 
 import json
+import importlib.util
+from unittest import mock
 import os
 from pathlib import Path
 import py_compile
@@ -125,6 +127,47 @@ def make_local_config(base: Path, name: str = "b") -> tuple[Path, dict[str, Path
         encoding="utf-8",
     )
     return local_cfg, roots
+
+
+class GitHubDescriptionTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        spec = importlib.util.spec_from_file_location("nacos_manage", SCRIPTS_DIR / "manage.py")
+        cls.manage = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.manage)
+
+    def test_url_parsing(self):
+        parse = self.manage.github_slug
+        for url in ("https://github.com/owner/name.git", "git@github.com:owner/name.git", "ssh://git@github.com/owner/name"):
+            self.assertEqual(parse(url), "owner/name")
+        for url in ("https://example.com/owner/name", "https://github.com.evil/owner/name", "https://github.com/owner/name/extra"):
+            self.assertIsNone(parse(url))
+
+    def test_skips_and_validation_never_invoke_gh(self):
+        with mock.patch.object(self.manage, "repository_slug", return_value="owner/name"), mock.patch.object(self.manage, "run") as run:
+            self.assertEqual(self.manage.github_description(Path("."), offline=True)["status"], "skipped")
+            for value in (" ", "x" * 351, "ghp_" + "x" * 25):
+                with self.assertRaises(ValueError):
+                    self.manage.github_description(Path("."), description=value)
+            run.assert_not_called()
+        with mock.patch.object(self.manage, "repository_slug", return_value=None), mock.patch.object(self.manage, "run") as run:
+            self.assertFalse(self.manage.github_description(Path("."))["isGitHub"])
+            run.assert_not_called()
+
+    def test_read_update_and_verify_mocked_gh(self):
+        old = subprocess.CompletedProcess([], 0, stdout=json.dumps({"description": "old", "url": "https://github.com/owner/name"}))
+        new = subprocess.CompletedProcess([], 0, stdout=json.dumps({"description": "new", "url": "https://github.com/owner/name"}))
+        with mock.patch.object(self.manage, "repository_slug", return_value="owner/name"), mock.patch.object(self.manage.shutil, "which", return_value="mock-gh"), mock.patch.object(self.manage, "run", side_effect=[old, subprocess.CompletedProcess([], 0), new]) as run:
+            result = self.manage.github_description(Path("."), description="new")
+            self.assertEqual((result["previousDescription"], result["description"], result["updated"]), ("old", "new", True))
+            self.assertEqual(run.call_args_list[1].args, ("mock-gh", "repo", "edit", "owner/name", "--description", "new"))
+        with mock.patch.object(self.manage, "repository_slug", return_value="owner/name"), mock.patch.object(self.manage.shutil, "which", return_value="mock-gh"), mock.patch.object(self.manage, "run", side_effect=[old, subprocess.CompletedProcess([], 0), old]):
+            with self.assertRaises(RuntimeError):
+                self.manage.github_description(Path("."), description="new")
+
+    def test_remote_fallback(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(self.manage, "run", return_value=subprocess.CompletedProcess([], 0, stdout="git@github.com:owner/name.git")), mock.patch.object(self.manage, "git", return_value="mock-git"):
+            self.assertEqual(self.manage.repository_slug(Path(tmp)), "owner/name")
 
 
 class NacosSkillInOneTests(unittest.TestCase):

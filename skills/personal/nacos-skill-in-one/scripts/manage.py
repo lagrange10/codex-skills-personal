@@ -753,6 +753,51 @@ def delete(args):
     return 0
 
 
+def github_slug(url: str) -> str | None:
+    match = re.fullmatch(r"(?:https?://github\.com/|ssh://git@github\.com/|git@github\.com:)([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?", url.strip(), re.IGNORECASE)
+    return f"{match.group(1)}/{match.group(2)}" if match else None
+
+
+def repository_slug(repo: Path) -> str | None:
+    try:
+        url = config(repo).get("repository", {}).get("url", "")
+    except FileNotFoundError:
+        url = ""
+    if not url:
+        url = run(git(), "-C", str(repo), "remote", "get-url", "origin").stdout.strip()
+    return github_slug(url)
+
+
+def github_description(repo: Path, offline: bool = False, description: str | None = None) -> dict:
+    if description is not None:
+        if not description.strip() or len(description) > 350 or SECRET_SCAN_RE.search(description):
+            raise ValueError("Description must be nonempty, at most 350 characters, and contain no secrets")
+    slug = repository_slug(repo)
+    result = {"repoSlug": slug, "isGitHub": bool(slug), "description": None, "status": "skipped"}
+    if offline or not slug:
+        return result
+    gh = shutil.which("gh")
+    if not gh:
+        raise RuntimeError("gh is unavailable; use an authenticated browser to manage the GitHub description")
+    def read_description():
+        return json.loads(run(gh, "repo", "view", slug, "--json", "description,url", timeout=15).stdout)["description"]
+    previous = read_description()
+    result.update(description=previous, status="ok")
+    if description is not None:
+        run(gh, "repo", "edit", slug, "--description", description, timeout=15)
+        current = read_description()
+        result.update(previousDescription=previous, description=current, updated=current == description)
+        if current != description:
+            raise RuntimeError("GitHub description verification failed")
+    return result
+
+
+def repo_description(args):
+    result = github_description(args.repo.resolve(strict=True), args.offline, args.set)
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0
+
+
 def upload_check(args):
     repo = args.repo.resolve(strict=True)
     cfg = config(repo)
@@ -765,7 +810,8 @@ def upload_check(args):
     if current_branch != branch:
         issues.append(f"当前分支为 {current_branch}，与配置分支 {branch} 不一致")
 
-    diff_check = subprocess.run([git(), "-C", str(repo), "diff", "--check"], capture_output=True, text=True, encoding="utf-8", errors="replace")
+    diff_paths = [str(Path(cfg["paths"]["sourceRoot"]) / name) for name in args.skill]
+    diff_check = subprocess.run([git(), "-C", str(repo), "diff", "--check", "--", *diff_paths], capture_output=True, text=True, encoding="utf-8", errors="replace")
     if diff_check.returncode != 0:
         issues.append(f"git diff --check 存在空白问题：{diff_check.stdout.strip()}")
 
@@ -786,6 +832,16 @@ def upload_check(args):
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
             warnings.append(f"无法检查远端提交：{exc}")
             remote_state = "unreachable"
+
+    github_repo = None
+    github_description_value = None
+    try:
+        github_repo = repository_slug(repo)
+        if github_repo and not args.offline and shutil.which("gh"):
+            github_description_value = github_description(repo)["description"]
+            warnings.append("Review the GitHub repository description against the current skill inventory.")
+    except (OSError, RuntimeError, ValueError, KeyError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+        warnings.append(f"Could not read GitHub repository description: {exc}")
 
     target_skills = list(args.skill) if args.skill else []
     if not target_skills:
@@ -829,6 +885,8 @@ def upload_check(args):
         "status": "failed" if issues else "ok",
         "branch": current_branch,
         "remote": remote_state,
+        "githubRepo": github_repo,
+        "githubDescription": github_description_value,
         "skills": checked_skills,
         "issues": issues,
         "warnings": warnings,
@@ -918,6 +976,12 @@ def main():
     p.add_argument("--codex-skills-root", type=Path)
     p.set_defaults(fn=delete)
 
+    p = sub.add_parser("repo-description")
+    p.add_argument("--repo", type=Path, required=True)
+    p.add_argument("--set")
+    p.add_argument("--offline", action="store_true")
+    p.set_defaults(fn=repo_description)
+
     p = sub.add_parser("upload-check")
     p.add_argument("--repo", type=Path, required=True)
     p.add_argument("--skill", action="append", default=[])
@@ -931,6 +995,6 @@ def main():
 if __name__ == "__main__":
     try:
         sys.exit(main())
-    except (OSError, RuntimeError, ValueError, KeyError, subprocess.CalledProcessError) as exc:
+    except (OSError, RuntimeError, ValueError, KeyError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
         print(f"操作停止：{exc}", file=sys.stderr)
         sys.exit(1)

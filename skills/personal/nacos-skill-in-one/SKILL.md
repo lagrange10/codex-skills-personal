@@ -1,6 +1,6 @@
 ---
 name: nacos-skill-in-one
-description: "管理个人 Skill 仓库及跨设备、跨 Agent（Codex、Claude Code、Antigravity、WorkBuddy、Cursor 等）迁移：支持本机多 Agent 配置与联动链接、改名、删除、校验，以及 Git 仓库的初始化、纳管、上传预检发布和跨平台安全同步。"
+description: "管理个人 Skill 仓库及跨设备、跨 Agent（Codex、Claude Code、Antigravity、WorkBuddy、Cursor 等）迁移：支持本机多 Agent 配置与联动链接、改名、删除、校验，以及 Git 仓库的初始化、纳管、上传预检发布、同步维护 GitHub 仓库主描述和跨平台安全同步。"
 ---
 
 # GitHub Skill Sync Workflow
@@ -180,7 +180,8 @@ Git 配置检查只对当前任务需要的仓库生效。不要因为一次上�
 4. 运行 `python <skill-dir>/scripts/manage.py upload-check --repo <repo>`（检查分支、远端前进、`git diff --check`、frontmatter 与常见密钥/私网泄露），并运行 `quick_validate.py`；若仓库没有该脚本，执行等价的 frontmatter、文件存在性和脚本语法校验，并明确记录替代校验。
 5. 检查 diff 或待上传内容，不得包含公司代码、内部路径、凭证、Token 或不属于本 Skill 的文件。
 6. 读取远端当前提交或目标文件版本，发现远端已前进且本地基于旧版本时停止，不覆盖远端改动。
-7. 在实际提交前向用户说明目标仓库、分支、文件清单和 AI 选定的上传方式；提交后记录 commit SHA、Skill 名称和验证结果。
+7. 每次会推送 GitHub 的流程（包括 `upload`、`adopt`、`delete`、`rename`）均读取仓库主描述：优先执行 `python -X utf8 <skill-dir>/scripts/manage.py repo-description --repo <repo>`，或使用 `upload-check` 的 `githubRepo` / `githubDescription` 输出。对照仓库当前 Skill 列表和核心能力判断描述是否明显滞后；范围变化或描述过时则起草简洁准确的新描述。非 GitHub remote 跳过。
+8. 在实际提交前向用户说明目标仓库、分支、文件清单、AI 选定的上传方式和拟更新的主描述；提交后记录 commit SHA、Skill 名称和验证结果。
 
 ### 上传目标解析
 
@@ -246,7 +247,8 @@ Git 配置、Git 上传和 `gh` 均不可用时，记录各自失败原因，最
 2. 确认内容不包含公司代码、内部路径、凭证、Token 或公司专属流程。
 3. 按“上传内部策略”和“上传共同预检”完成媒介选择与校验。
 4. 确认目标仓库和文件清单后，按 AI 选定的方式提交；配置分支通常为 `main`，受保护时自动改走分支/PR流程。
-5. 交付提交号、变更的 Skill 名称、实际上传方式和验证结果。
+5. 代码推送成功后，若主描述需要更新，执行 `python -X utf8 <skill-dir>/scripts/manage.py repo-description --repo <repo> --set "<description>"`，并再次读取确认。命令通过 `gh repo edit`（GitHub PATCH `/repos/{owner}/{repo}`）更新；没有 `gh` 时使用已登录的 GitHub 网页作为兜底。非 GitHub remote 跳过。更新或验证失败时明确报告原因，不得伪造成功。
+6. 交付提交号、变更的 Skill 名称、实际上传方式、主描述核对及更新结果和验证结果。
 
 ## 接入方：获取 Skill
 

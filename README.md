@@ -1,74 +1,54 @@
-# 个人 Codex Skill 仓库
+# 个人 Skill 治理仓库
 
-这是个人 Skill 的 Git 仓库。仓库内容是唯一事实来源；本机 Codex 发现目录只保留指向仓库的 Junction，不维护第二份可编辑副本。远端可以是 GitHub 公开或私有仓库。
+这是跨设备、多 Agent（Codex、Claude Code、Antigravity、WorkBuddy、Cursor）个人 Skill 的唯一信源仓库与同步治理工具，也包含 Persona 部署配置。[GitHub 仓库](https://github.com/lagrange10/codex-skills-personal)为公开仓库。`nacos-skill-in-one` 使用 Git 仓库传播版本，不需要运行 Nacos 服务。
 
-仓库地址和本机路径都由 `nacos.config.json` 配置。
+每台设备维护自己的仓库工作树；Git 负责跨设备传播版本。本机各 Agent 的发现入口直接链接到同一份仓库源目录，而不是相互串接或复制。Windows 使用 Junction，其他平台使用受支持的目录符号链接。`nacos.config.json` 定义仓库和共享路径，`skill-links.json` 登记 Codex 链接契约；被 Git 忽略的 `nacos.local.json` 保存本机多 Agent 配置，不随仓库发布。实际支持情况取决于各 Agent 的发现机制和运行环境。
 
-## 仓库目录
-
-```text
-<local-root>
-├─ README.md                         仓库说明
-├─ nacos.config.json                 仓库地址、分支和目录配置
-├─ skill-links.json                  Skill 链接契约
-├─ scripts/
-│  ├─ bootstrap-skill-repo.ps1       新电脑初始化/克隆仓库
-│  ├─ probe-github-repository.ps1    检测 GitHub 地址是否可达
-│  ├─ rename-personal-skill.ps1      迁移 Skill 目录和 Junction
-│  ├─ remove-personal-skill.ps1      备份并删除纳管 Skill 与本机入口
-│  ├─ sync-personal-skills.ps1       按仓库内容建立或刷新 Junction
-│  ├─ update-personal-skills.ps1     拉取 GitHub 后执行同步和校验
-│  ├─ validate-skill-links.ps1       检查唯一信源、链接目标和遗留入口
-│  └─ skill-config.ps1               读取 nacos.config.json 的配置
-└─ skills/
-   └─ personal/
-      ├─ nacos-skill-in-one/         GitHub 媒介同步治理 Skill
-      ├─ sync-acceptance-probe/      最小同步与发现验收 Skill
-      └─ personal-computer-control-guide/
-                                      Windows、浏览器和模拟器控制指南
-```
-
-公司专属 Skill 不放入这个个人仓库。公司适配层可以引用本机同步后的个人核心，但不能复制核心内容。
-
-## 人物表达提炼包
-
-[persona-style-kit](skills/personal/persona-style-kit/README.md) 是个人库中的一个子目录，包含顶层人物研究与提炼入口，以及 `profiles/vesna-style/` 下的薇斯纳表达候选。通过同一个受管目录维护，不使用独立分发仓库。整包和单独人物候选的安装路径见 [安装索引](skills/personal/persona-style-kit/assets/distribution/INSTALL.md)；本仓库为私有仓库，安装者须先取得对应 GitHub 访问权限。人物当前试用结论保留在包内，安装不代表已经充分还原角色。
-
-## nacos-skill-in-one Skill
-
-`nacos-skill-in-one` 是同步治理入口；当前实现不需要运行 Nacos 或购买 MSE，GitHub/Git 远端承担媒介和版本历史。
-
-它覆盖首次初始化、上传、接入、目录迁移和删除纳管 Skill 五种动作：
-
-- **上传方**：只在 `skills/personal/<skill-name>/` 编辑，检查敏感内容，校验 Skill，提交并推送 `main`，交付提交号和验证结果。
-- **接入方**：在本机仓库执行 `git pull --ff-only`，运行更新脚本，检查 Junction 目标和接入提交号；不得直接编辑发现目录。
-- **首次初始化**：Agent 先读取或生成 `nacos.config.json`，探测远端可达性，再用 `bootstrap-skill-repo.ps1` 克隆已有公开/私有仓库，或调用已登录的 `gh` 创建指定可见性的仓库。
-- **网络不可达**：不覆盖本地目录；Agent 引导修复网络、改用镜像，或使用 `-Offline` 建立 `repository.status=pending` 的本地仓库，网络恢复后再绑定远端。
-- **目录迁移**：用 `rename-personal-skill.ps1` 同步改名仓库目录、frontmatter 和本机 Junction，旧入口保留在备份目录。
-- **删除**：用 `remove-personal-skill.ps1` 先备份仓库源目录，再移除本机入口并删除仓库源；删除默认只预览，确认后加 `-Apply`，随后提交推送 `main`。
-
-可显式使用 `$nacos-skill-in-one bootstrap`、`upload`、`sync`、`rename` 或 `delete <skill>`；未带参数时，根据语境选择方向，意图不明确时先询问。
-
-## 日常操作
-
-上传方完成提交后，接入方执行：
-
-```powershell
-<local-root>\scripts\update-personal-skills.ps1
-```
-
-严格检查链接：
-
-```powershell
-<local-root>\scripts\validate-skill-links.ps1 -Strict
-```
-
-默认链接关系：
+## 目录与内容
 
 ```text
-<local-root>\skills\personal\<skill-name>
-    ↓ Junction
-%USERPROFILE%\.codex\skills\personal\<skill-name>
+README.md                       本说明
+nacos.config.json               仓库与路径配置
+skill-links.json                Codex 链接契约
+skills/personal/                个人 Skill 唯一信源
+deployments/                    Persona 部署配置
+scripts/                        旧版 PowerShell 工具
 ```
 
-GitHub 认证由用户或 Git Credential Manager 完成；不要在 Skill 或脚本中保存密码、Token、验证码。
+以下是 Git 当前跟踪的个人 Skill，按用途概览；具体使用方式和限制见各自的 `SKILL.md`：
+
+- 治理与操作：`nacos-skill-in-one`、`personal-computer-control-guide`、`ui-step-index`、`trigger-auto-task`、`windows-drive-space-audit`、`net-guard-kit`、`ipad-agent-setup`、`persona-startup`。
+- 学习与研发：`teach`、`test-skill`、`gof-design-patterns`、`gof-creational-patterns`、`gof-structural-patterns`、`gof-behavioral-patterns`、`p4-diff-guided-explanation`、`cangjie-skill`。
+- 研究与表达：`bbk-research`、`compare-ecommerce-brands`、`html-verify`、`persona-style-kit`、`vesna-style`、`wechat-talk`。
+
+部署目录包括 [persona-home-docker](deployments/persona-home-docker/README.md) 和 [persona-windows-start](deployments/persona-windows-start/README.md)，分别提供容器和 Windows 启动配置；部署前阅读各自说明并自行配置本地凭据。
+
+## Python 工作流
+
+以下 `<skill-dir>` 指本仓库的 `skills/personal/nacos-skill-in-one`，`<repo>` 指本机仓库根目录。命令的完整参数和安全流程见 [Skill 指南](skills/personal/nacos-skill-in-one/SKILL.md)。
+
+```powershell
+# 初始化已有仓库并按需创建本机 Agent 链接
+python -X utf8 <skill-dir>/scripts/manage.py bootstrap --url <url> --repo <repo>
+python -X utf8 <skill-dir>/scripts/manage.py agents detect --repo <repo>
+python -X utf8 <skill-dir>/scripts/manage.py agents init --repo <repo> --agents codex,claude-code,antigravity,workbuddy,cursor
+python -X utf8 <skill-dir>/scripts/manage.py agents link --repo <repo>          # 预览
+python -X utf8 <skill-dir>/scripts/manage.py agents link --repo <repo> --apply  # 应用
+python -X utf8 <skill-dir>/scripts/manage.py validate --repo <repo> --all-agents
+python -X utf8 <skill-dir>/scripts/manage.py reconcile --repo <repo>
+
+# 迁移名称、预览删除及上传预检
+python -X utf8 <skill-dir>/scripts/manage.py rename <old> <new> --repo <repo>
+python -X utf8 <skill-dir>/scripts/manage.py delete <skill> --repo <repo>
+python -X utf8 <skill-dir>/scripts/manage.py upload-check --repo <repo> --skill <skill>
+python -X utf8 <skill-dir>/scripts/manage.py repo-description --repo <repo>
+python -X utf8 <skill-dir>/scripts/manage.py repo-description --repo <repo> --set "<description>"
+
+# 接入远端更新；或直接预览自定义 Agent 目录的链接迁移
+python -X utf8 <skill-dir>/scripts/update-personal-skills.py --repo <repo>
+python -X utf8 <skill-dir>/scripts/migrate-agent-skills.py --source <sourceRoot> --canonical-root <sourceRoot> --destination <agentSkillsRoot> --max-depth 1
+```
+
+删除默认只预览，确认目标和影响后才加 `--apply`。迁移链接默认只预览；确认无冲突后才加 `--apply`。同步遇到本地改动或链接冲突时保留相关内容并报告，不覆盖已有数据。根目录 `scripts/*.ps1` 为旧版 PowerShell 工作流，保留用于兼容；跨 Agent 治理优先使用上述 Python 命令。
+
+每次上传推送 GitHub，包括 `upload`、`adopt`、`delete` 和 `rename` 等流程，都要核对仓库 About 主描述与当前 Skill 和核心能力是否一致；如需更新，提交前说明新文案，推送成功后更新并回读验证。`repo-description --offline` 跳过网络操作；非 GitHub remote 跳过描述操作。GitHub 认证交由现有登录机制处理，不在仓库保存凭据。
