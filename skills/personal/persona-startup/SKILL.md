@@ -12,6 +12,7 @@ description: 个人 Persona 扩展包。用于在 Windows 上区分并执行 Per
 1. **首次本机部署**：安装并配置 WSL Persona Hub、Windows Persona Link／节点、Caddy 本机入口，以及可选的 herdr、Node.js 与 Antigravity CLI。
 2. **日常本机启动与恢复**：恢复已部署的本机组件（`extensions/windows-start/start_persona.py` / `Open-Persona.cmd`）。手机远程接入不是日常启动的默认项，也不要求手机在线。
 3. **按需手机远程接入**：需要手机访问时，单独运行 `extensions/windows-start/start_persona_remote.py` 建立或核对 WSL 内的 Tailscale Serve 私网 TCP 转发。不要为此新建独立远程接入 Skill。
+4. **Antigravity 桌面版代理启动**：使用独立的 [桌面版启动工具](extensions/antigravity-proxy/README.md)，本机代理配置与 Persona 进程分开；不修改已有插件、MCP 或账号。
 
 ## 首次本机部署与升级
 
