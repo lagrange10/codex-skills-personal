@@ -1,6 +1,6 @@
 # 个人 Skill 治理仓库
 
-这是跨设备、多 Agent（Codex、Claude Code、Antigravity、WorkBuddy、Cursor）个人 Skill 的唯一信源仓库与同步治理工具，也包含 Persona 部署配置。[GitHub 仓库](https://github.com/lagrange10/codex-skills-personal)为公开仓库。`nacos-skill-in-one` 使用 Git 仓库传播版本，不需要运行 Nacos 服务。
+这是跨设备、多 Agent（Codex、Claude Code、Antigravity、WorkBuddy、Cursor）个人 Skill 的唯一信源仓库与同步治理工具，包含 Persona 部署配置。[GitHub 仓库](https://github.com/lagrange10/codex-skills-personal)为公开仓库。`nacos-skill-in-one` 使用 Git 仓库传播版本，不需要运行 Nacos 服务。
 
 每台设备维护自己的仓库工作树；Git 负责跨设备传播版本。本机各 Agent 的发现入口直接链接到同一份仓库源目录，而不是相互串接或复制。Windows 使用 Junction，其他平台使用受支持的目录符号链接。`nacos.config.json` 定义仓库和共享路径，`skill-links.json` 登记 Codex 链接契约；被 Git 忽略的 `nacos.local.json` 保存本机多 Agent 配置，不随仓库发布。实际支持情况取决于各 Agent 的发现机制和运行环境。
 
@@ -11,7 +11,6 @@ README.md                       本说明
 nacos.config.json               仓库与路径配置
 skill-links.json                Codex 链接契约
 skills/personal/                个人 Skill 唯一信源
-deployments/                    Persona 部署配置
 scripts/                        旧版 PowerShell 工具
 ```
 
@@ -21,7 +20,7 @@ scripts/                        旧版 PowerShell 工具
 - 学习与研发：`teach`、`test-skill`、`gof-design-patterns`、`gof-creational-patterns`、`gof-structural-patterns`、`gof-behavioral-patterns`、`p4-diff-guided-explanation`、`cangjie-skill`。
 - 研究与表达：`bbk-research`、`compare-ecommerce-brands`、`html-verify`、`persona-style-kit`、`vesna-style`、`wechat-talk`。
 
-部署目录包括 [persona-home-docker](deployments/persona-home-docker/README.md) 和 [persona-windows-start](deployments/persona-windows-start/README.md)，分别提供容器和 Windows 启动配置；部署前阅读各自说明并自行配置本地凭据。
+Persona 部署与启动文件统一收录在 [persona-startup Skill](skills/personal/persona-startup/SKILL.md) 中；部署前阅读相应说明并自行配置本地凭据。
 
 ## Python 工作流
 

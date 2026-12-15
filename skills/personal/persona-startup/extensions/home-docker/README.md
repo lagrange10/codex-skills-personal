@@ -2,7 +2,7 @@
 
 用官方 Compose 在个人设备上部署一个新的 Persona Hub。Hub 管理手机和电脑的连接，执行任务的电脑通过 Persona Link 接入，Codex 等 Agent 在该电脑上运行。本目录保存的模板基于历史验证过的 Persona v0.12.0，提供架构背景、扩展沙箱配置和安全的本机起步参考；**首次新装请先核验 Persona 官方最新稳定发行版及对应 Compose、镜像、Link 与手机端兼容性**，不要直接照搬固定旧标签。
 
-本仓库在 Windows 上将 **首次本机部署**、**日常本机启动** 和 **按需手机远程接入** 分开管理：日常启动与按需手机接入操作以 [Windows 启动说明](../../skills/personal/persona-startup/extensions/windows-start/README.md) 为准，本文保留家庭部署的架构背景与独立 Linux/NAS 步骤。
+本 Skill 在 Windows 上将 **首次本机部署**、**日常本机启动** 和 **按需手机远程接入** 分开管理：日常启动与按需手机接入操作以 [Windows 启动说明](../windows-start/README.md) 为准，本文保留家庭部署的架构背景与独立 Linux/NAS 步骤。
 
 ## 1. 在家启动 Hub
 
@@ -42,11 +42,11 @@ PERSONA_TLS_PORT=192.168.1.50:18662
 
 保持 Compose 的两个端口都绑定本机，使用 Tailscale Serve 把私有网络的 TCP 18662 转发到 Persona 的本机 TLS 端口（仅在 tailnet 内生效，**不要开启 Funnel 或公开互联网入口**）：
 
-- **Windows + WSL2 主机（推荐统一入口）**：先完成日常本机启动确认 Hub 健康，再按需运行独立脚本 [`start_persona_remote.py`](../../skills/personal/persona-startup/extensions/windows-start/start_persona_remote.py)（说明见 [Windows 按需手机远程接入](../../skills/personal/persona-startup/extensions/windows-start/README.md#按需手机远程接入tailscale-serve)），自动核对 Hub 健康、Tailscale 登录与 Serve 冲突并保持幂等：
+- **Windows + WSL2 主机（推荐统一入口）**：先完成日常本机启动确认 Hub 健康，再按需运行独立脚本 [`start_persona_remote.py`](../windows-start/start_persona_remote.py)（说明见 [Windows 按需手机远程接入](../windows-start/README.md#按需手机远程接入tailscale-serve)），自动核对 Hub 健康、Tailscale 登录与 Serve 冲突并保持幂等。以下命令在本 Skill 的 `extensions/windows-start/` 目录下执行：
 
 ```powershell
-python .\skills\personal\persona-startup\extensions\windows-start\start_persona_remote.py --config <配置路径> --check
-python .\skills\personal\persona-startup\extensions\windows-start\start_persona_remote.py --config <配置路径>
+python .\start_persona_remote.py --config <配置路径> --check
+python .\start_persona_remote.py --config <配置路径>
 ```
 
 - **独立 Linux / NAS 主机**：在 Hub 主机直接核对并建立相同的私网 TCP 转发（先检查现有 `tailscale serve status`，避免覆盖同端口已有规则）：
@@ -95,7 +95,7 @@ docker compose exec edge personad hub pair
 | Agents 报 `The agent service (herdr) ... has stopped`，点 Restart 后失败 | Persona v0.12.0 的 Windows 节点无法代为启动 classic herdr。手动运行 Windows 原生版 `herdr.exe server` 后，先核对运行状态，再从 Agents 创建一条 Codex 测试会话。 [herdr 修复](RESEARCH.md#启动-agents-的-herdr-服务) |
 | WSL 停止后手机离线 | Hub 依赖 WSL 运行。按需用前台 `docker compose up` 保持该会话，并用健康检查确认恢复。常驻部署可考虑家中的 Linux/NAS。 |
 
-更新前备份个人部署的 `.env`、Compose 配置、`data/` 下的 Hub 身份和状态，并按 [Persona Docker 备份说明](https://github.com/nwverse/persona/blob/v0.12.0/docs/operations/docker.md)分别导出 Hub 和内置 Manager 的 PostgreSQL 数据库。Codex 的工作目录和聊天由执行电脑管理，需要单独备份。这个仓库只维护重建模板和说明，运行目录的配置、数据库和备份应独立保存。
+更新前备份个人部署的 `.env`、Compose 配置、`data/` 下的 Hub 身份和状态，并按 [Persona Docker 备份说明](https://github.com/nwverse/persona/blob/v0.12.0/docs/operations/docker.md)分别导出 Hub 和内置 Manager 的 PostgreSQL 数据库。Codex 的工作目录和聊天由执行电脑管理，需要单独备份。本 Skill 只维护重建模板和说明，运行目录的配置、数据库和备份应独立保存。
 
 ## 来源与验证范围
 

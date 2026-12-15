@@ -4,7 +4,7 @@
 
 ## 首次本机部署
 
-先安装 Python 3.10 及以上版本、PowerShell 7.4 及以上版本和 Caddy。准备可访问的 WSL Persona Hub，完成 Windows Persona Link 配对。需要终端 Agents 时再安装 Windows 原生版 herdr，需要 Antigravity companion 时再准备 Node.js 和 Antigravity CLI。架构背景与手动部署参考见 [家庭 Docker 部署](../../../../../deployments/persona-home-docker/README.md)。
+先安装 Python 3.10 及以上版本、PowerShell 7.4 及以上版本和 Caddy。准备可访问的 WSL Persona Hub，完成 Windows Persona Link 配对。需要终端 Agents 时再安装 Windows 原生版 herdr，需要 Antigravity companion 时再准备 Node.js 和 Antigravity CLI。架构背景与手动部署参考见 [家庭 Docker 部署](../home-docker/README.md)。
 
 首次部署先查询 Persona 官方最新稳定发行版和该版本的部署说明，使用该版本匹配的 Compose、镜像、Link 和节点，校验官方下载的摘要；不要直接照搬家庭部署模板中固定的历史版本。Caddy、herdr、Antigravity CLI 和 Tailscale 也分别查询官方最新稳定版和兼容要求，按官方发布清单校验后安装。用户指定版本时按指定版本操作；无法核实版本或兼容性时说明阻塞，不自动退回旧版。旧版文档中的版本号和实测记录仅供排障参考。
 
@@ -66,7 +66,7 @@ python .\start_persona_remote.py --config <配置路径> --port 18662 --json
 - **配对前核对**：获取配对码仍在 WSL 的 Hub 运行目录按需执行 `docker compose exec edge personad hub pair`（不要把配对链接写入仓库或日志）。扫码/打开链接前，先核对手机中是否已有配对 Hub、目标地址与公钥指纹；若界面提示替换当前配对，先确认替换会覆盖已有连接配置再继续。
 - **分层验收**：分开报告四项结果——（1）电脑端私网入口与 Serve 状态，（2）手机网络到服务端口连通性，（3）手机 App 配对与连接状态，（4）手机 App 实际发送并收到助理/Agent 回复。一次端口连通或电脑端 CLI 成功不证明手机 App 实际收发。若测试移动数据需要关闭手机 Wi-Fi，须先记录原状态并确保测试后恢复，且不得将“仅移动数据端口连通”表述为“移动数据对话已通过”。
 
-更多家庭网络架构背景与独立 Linux/NAS 方案见 [家庭 Docker 部署](../../../../../deployments/persona-home-docker/README.md#tailscale-远程访问)。
+更多家庭网络架构背景与独立 Linux/NAS 方案见 [家庭 Docker 部署](../home-docker/README.md#tailscale-远程访问)。
 
 ## 切换 Antigravity 账号
 
