@@ -16,6 +16,34 @@ SPEC.loader.exec_module(startup)
 
 
 class HerdrCodexChecks(unittest.TestCase):
+    def test_proxy_start_retries_then_succeeds(self):
+        with patch.object(startup, 'ensure_agy_proxy', side_effect=[RuntimeError('timeout'), None]) as ensure, \
+             patch.object(startup.time, 'sleep') as sleep:
+            startup.start_agy_with_retry('http://127.0.0.1:1234', 'shared')
+        self.assertEqual(ensure.call_count, 2)
+        sleep.assert_called_once_with(10)
+
+    def test_proxy_start_stops_after_three_failures(self):
+        with patch.object(startup, 'ensure_agy_proxy', side_effect=RuntimeError('timeout')) as ensure, \
+             patch.object(startup.time, 'sleep') as sleep:
+            with self.assertRaisesRegex(RuntimeError, 'timeout'):
+                startup.start_agy_with_retry('http://127.0.0.1:1234', 'shared')
+        self.assertEqual(ensure.call_count, 3)
+        self.assertEqual(sleep.call_count, 2)
+
+    def test_guard_verification_fails_when_native_runtime_does_not_reject(self):
+        with patch.object(startup, 'configured_path', return_value=Path(__file__)), \
+             patch.object(startup, 'agy_runtime_state', return_value={'package': Path(__file__)}), \
+             patch.object(startup, 'run', return_value=SimpleNamespace(returncode=3)):
+            with self.assertRaisesRegex(RuntimeError, 'could not be verified'):
+                startup.verify_builtin_agy_guard()
+
+    def test_guard_verification_accepts_native_runtime_refusal(self):
+        with patch.object(startup, 'configured_path', return_value=Path(__file__)), \
+             patch.object(startup, 'agy_runtime_state', return_value={'package': Path(__file__)}), \
+             patch.object(startup, 'run', return_value=SimpleNamespace(returncode=0)):
+            startup.verify_builtin_agy_guard()
+
     def test_missing_shell_warns_without_running_it(self):
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"APPDATA": tmp}):
             config = Path(tmp) / "herdr" / "config.toml"

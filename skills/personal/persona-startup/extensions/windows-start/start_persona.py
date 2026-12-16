@@ -321,6 +321,54 @@ def agy_runtime_state() -> dict:
     raise RuntimeError("Persona's built-in Antigravity companion is not ready")
 
 
+def ensure_builtin_agy_blocked() -> None:
+    guard = Path.home() / ".persona" / "agy-proxy"
+    if guard.exists():
+        logging.info("Native Antigravity proxy guard already exists")
+        return
+    guard.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with guard.open("x", encoding="utf-8") as output:
+            output.write("http://127.0.0.1:9\n")
+    except FileExistsError:
+        pass
+    logging.warning("Native Antigravity guard installed; Windows native runtime must reject this setting")
+
+
+def verify_builtin_agy_guard() -> None:
+    node = configured_path("node_bin", shutil.which("node"))
+    if not node or not node.is_file():
+        raise RuntimeError("Node.js is missing; cannot verify native Antigravity guard")
+    try:
+        package = agy_runtime_state()["package"]
+    except RuntimeError:
+        powershell = Path(os.environ["WINDIR"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+        command = ("Get-CimInstance Win32_Process -Filter \"Name='node.exe'\" | "
+                   "Where-Object { $_.CommandLine -match 'companion\\.mjs.*--runtime\\s+agy(?:\\s|$)' } | "
+                   "Select-Object -ExpandProperty CommandLine")
+        processes = run(str(powershell), "-NoProfile", "-Command", command).stdout
+        root = Path.home() / ".persona/runtime-packages/persona-antigravity-runtime-builtin"
+        matches = [path for path in root.glob("*/antigravity/companion.mjs")
+                   if str(path).lower() in processes.lower()]
+        if len(matches) != 1:
+            raise RuntimeError("Cannot identify the active Antigravity runtime for guard verification")
+        package = matches[0]
+    module = package.parent / "lib" / "required-proxy.js"
+    guard = Path.home() / ".persona" / "agy-proxy"
+    check = (
+        "import {pathToFileURL} from 'node:url'; "
+        "const m=await import(pathToFileURL(process.argv[1]).href); "
+        "try {const p=m.supervisedNativeProxy(process.argv[2], 'win32'); "
+        "if (!p) process.exit(2); await p.check(); process.exit(3)} "
+        "catch(e) {if (!e.message) process.exit(4)}"
+    )
+    result = run(str(node), "--input-type=module", "-e", check, str(module), str(guard),
+                 timeout=10, check=False)
+    if result.returncode:
+        raise RuntimeError("Native Antigravity guard could not be verified; check Persona runtime version")
+    logging.info("Native Antigravity runtime rejects requests without the managed companion")
+
+
 def agy_profile(value: str) -> str:
     name = value.lower()
     if (not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,31}", name)
@@ -473,12 +521,25 @@ def ensure_agy_proxy(proxy_url: str | None, profile: str = "shared", switch: boo
             return b"connected to the node" in log_file.read()
 
     try:
-        wait_for("Antigravity companion", connected, timeout=20)
+        wait_for("Antigravity companion", connected, timeout=60)
     except (OSError, RuntimeError):
         if process.poll() is None:
             process.terminate()
         raise
     marker.write_text(json.dumps({"pid": process.pid, "proxy_hash": fingerprint, "profile": profile}), encoding="utf-8")
+
+
+def start_agy_with_retry(proxy_url: str | None, profile: str, switch: bool = False) -> None:
+    attempts = 3 if proxy_url and not switch else 1
+    for attempt in range(attempts):
+        try:
+            ensure_agy_proxy(proxy_url, profile, switch=switch)
+            return
+        except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:
+            if attempt + 1 == attempts:
+                raise
+            logging.warning("Antigravity startup failed (%s); retrying in 10 seconds", error)
+            time.sleep(10)
 
 
 def install_autostart() -> None:
@@ -609,12 +670,16 @@ def main() -> int:
             try:
                 saved_profile = agy_profile(selection.read_text(encoding="utf-8").strip()) if selection.is_file() else None
                 selected_profile = args.agy_profile or saved_profile or "shared"
+                if args.agy_proxy:
+                    ensure_builtin_agy_blocked()
                 ensure_hub()
                 ensure_link()
+                if args.agy_proxy:
+                    verify_builtin_agy_guard()
                 ensure_gateway()
                 ensure_herdr()
                 if args.agy_proxy or args.agy_profile or saved_profile or args.agy_action == "switch":
-                    ensure_agy_proxy(args.agy_proxy, selected_profile, switch=args.agy_action == "switch")
+                    start_agy_with_retry(args.agy_proxy, selected_profile, switch=args.agy_action == "switch")
                     if args.agy_action == "switch":
                         temporary_selection = selection.with_suffix(".tmp")
                         temporary_selection.write_text(selected_profile, encoding="utf-8")
@@ -629,7 +694,14 @@ def main() -> int:
         if args.resident:
             logging.info("Resident mode active")
             while True:
-                time.sleep(300)
+                time.sleep(15)
+                if args.agy_proxy:
+                    try:
+                        ensure_builtin_agy_blocked()
+                        selected_profile = agy_profile(selection.read_text(encoding="utf-8").strip()) if selection.is_file() else "shared"
+                        ensure_agy_proxy(args.agy_proxy, selected_profile)
+                    except (OSError, RuntimeError, subprocess.TimeoutExpired, ValueError) as error:
+                        logging.error("Antigravity monitoring failed; will retry: %s", error)
         return 0
     except (OSError, RuntimeError, subprocess.TimeoutExpired, ValueError) as error:
         logging.error("Persona startup failed: %s", error)
