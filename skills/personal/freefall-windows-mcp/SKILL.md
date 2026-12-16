@@ -17,6 +17,20 @@ metadata:
 
 后台模式限定在所选应用的窗口，使用 Windows UI Automation 或窗口消息；部分程序、快捷键和管理员权限窗口可能不支持。此版本不支持无界的全桌面 Drive 模式，也不提供 Windows 语音界面。需要确认的操作由无界面客户端拒绝，不要绕过 Freefall 的检查。屏幕画面会进入当前 Codex 会话，具体服务的数据处理以所使用的 Codex 配置为准。
 
+## 当前会话尚未加载 MCP
+
+已注册 Freefall 而当前会话没有对应工具时，可运行 `python -u <本Skill目录>\scripts\mcp_session.py`；脚本从 `codex mcp get freefall --json` 读取现有配置并保持同一连接。通过标准输入每行发送一个 JSON 对象，通过标准输出读取结果；无需为不同应用重新编写客户端。例如：
+
+```json
+{"tool":"freefall_select_app","args":{"app":"notepad.exe"}}
+{"tool":"freefall_observe"}
+{"tool":"freefall_act","args":{"lines":["click 100 100"]}}
+{"tool":"freefall_disconnect_app"}
+{"quit":true}
+```
+
+`{"list":true}` 可列出工具。截图返回临时文件路径，按需读取；临时图片不会自动删除。此方式仍使用同一 Freefall MCP 的模式、权限和安全检查。优先使用当前会话已加载的 Freefall 工具。
+
 ## 安装和注册
 
 在 Windows PowerShell 中执行，不要在 WSL 中安装 Windows 客户端。需要 Python 3.11+、Git、Rust/Cargo 和 Windows Rust 构建工具链；工具须能在当前终端中找到。推荐将运行文件放到单独的 E 盘空目录；目录非空时安装器会停止，避免覆盖原有文件。
