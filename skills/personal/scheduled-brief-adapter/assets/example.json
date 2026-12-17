@@ -3,5 +3,29 @@
   "window": "Planner",
   "title": "My daily summary",
   "prefix": "brief",
-  "zone": "GMT+0"
+  "zone": "GMT+0",
+  "window_readiness": {
+    "enabled": false,
+    "executable": "C:\\Example\\Planner\\app-1.2.3\\example.exe",
+    "entry_window": "Planner Desktop",
+    "move_entry_to_primary": false,
+    "compact_preferred": {
+      "enabled": false,
+      "width_dip": 768,
+      "height_dip": 544
+    },
+    "registered_install": {
+      "enabled": false,
+      "root": "C:\\Example\\Planner",
+      "install_record": "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\ExamplePlanner",
+      "signer_sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "start_if_exited": {
+      "enabled": false,
+      "launcher": "C:\\Example\\Planner\\example.exe",
+      "install_record": "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\ExamplePlanner",
+      "launcher_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "executable_sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+  }
 }
