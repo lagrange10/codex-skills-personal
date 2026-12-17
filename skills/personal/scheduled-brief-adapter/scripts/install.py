@@ -24,12 +24,35 @@ def launcher(text):
         ('"-m", "freefall.cli", "serve"', '*BRAIN_ARGS, "serve"'),
         ("    client = subprocess.Popen(\n        [str(CLIENT),", '''    env = os.environ.copy()
     binary = CLIENT
+    readiness = None
     if ENABLED and app == CONFIG["app"]:
         binary = ADAPTER / "freefall-windows.exe"
         env["FREEFALL_PREFERRED_WINDOW"] = CONFIG["window"]
+        if CONFIG.get("window_readiness", {}).get("enabled") is True:
+            if str(ADAPTER) not in sys.path:
+                sys.path.insert(0, str(ADAPTER))
+            from window_readiness import WindowReadiness
+
+            readiness = WindowReadiness(CONFIG)
+            window, outcome = readiness.prepare()
     client = subprocess.Popen(
         [str(binary),'''),
         ('"--private", app, "--listen"],', '"--private", app, "--listen"],\n        env=env,'),
+        ('        if await attached():\n            target = app\n', '''        if await attached():
+            if readiness is not None:
+                try:
+                    readiness.verify(window)
+                except Exception:
+                    await disconnect()
+                    raise
+                target = app
+                result = {"target": target, "mode": "background", "scope": "selected application only",
+                          "window_readiness": outcome}
+                if readiness.app_started:
+                    result["application_startup"] = "started_once"
+                return result
+            target = app
+'''),
     ]
     for old, new in replacements:
         if text.count(old) != 1:
@@ -80,6 +103,7 @@ def main():
         dest.mkdir()
         shutil.copyfile(binary, dest / "freefall-windows.exe")
         shutil.copyfile(ROOT / "scripts/adapter.py", dest / "adapter.py")
+        shutil.copyfile(ROOT / "scripts/window_readiness.py", dest / "window_readiness.py")
         output.write_text(text, encoding="utf-8")
         print("Launcher:", output)
     else:
