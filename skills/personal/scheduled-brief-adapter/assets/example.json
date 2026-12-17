@@ -1,0 +1,7 @@
+{
+  "app": "example.exe",
+  "window": "Planner",
+  "title": "My daily summary",
+  "prefix": "brief",
+  "zone": "GMT+0"
+}

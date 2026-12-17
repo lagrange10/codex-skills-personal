@@ -1,0 +1,107 @@
+--- a/clients/core/src/privacy.rs
++++ b/clients/core/src/privacy.rs
+@@ -79,6 +79,20 @@
+     let x2 = (a[0] + a[2]).min(b[0] + b[2]);
+     let y2 = (a[1] + a[3]).min(b[1] + b[3]);
+     (x2 > x1 && y2 > y1).then_some([x1, y1, x2 - x1, y2 - y1])
++}
++
++/// Pick the monitor showing most of the first visible bound window (topmost on Windows).
++pub(crate) fn private_display(
++    target: TargetBinding,
++    windows: &[WindowInfo],
++    displays: &[crate::protocol::DisplayInfo],
++) -> Option<u32> {
++    windows.iter().filter(|w| w.owner == target && w.on_screen).find_map(|w| {
++        displays.iter().filter_map(|d| {
++            let bounds = [d.origin[0], d.origin[1], d.width_pt, d.height_pt];
++            intersect(w.rect, bounds).map(|r| (d.id, r[2] * r[3]))
++        }).max_by(|a, b| a.1.total_cmp(&b.1)).map(|(id, _)| id)
++    })
+ }
+
+ /// Decide what one frame may show.
+@@ -275,6 +289,22 @@
+             binding: APP,
+             name: "FixtureApp".into(),
+         }
++    }
++
++    #[test]
++    fn private_display_ignores_other_instances_and_hidden_windows() {
++        let display = |id, x| crate::protocol::DisplayInfo {
++            id, origin: [x, 0.0], width_pt: 1920.0, height_pt: 1080.0, scale: 1.0,
++        };
++        let displays = [display(1, 0.0), display(2, 1920.0)];
++        let window = |owner, on_screen, x| WindowInfo { owner, on_screen, rect: [x, 100.0, 1100.0, 700.0] };
++        let windows = [
++            window(OTHER, true, 0.0), window(REUSED, true, 0.0), window(APP, false, 0.0),
++            window(APP, true, 2340.0), window(APP, true, 0.0),
++        ];
++        assert_eq!(private_display(APP, &windows[..3], &displays), None);
++        assert_eq!(private_display(APP, &windows, &displays), Some(2));
++        assert_eq!(private_display(APP, &[window(APP, true, 1800.0)], &displays), Some(2));
+     }
+
+     struct Probe(Option<u64>);
+--- a/clients/core/src/session.rs
++++ b/clients/core/src/session.rs
+@@ -173,9 +173,15 @@
+         if self.stopped || self.guard.tripped().is_some() {
+             return Ok(false);
+         }
+-        let display = self.cfg.scope.display();
++        let windows = self.b.capture.windows();
++        let mut display = self.cfg.scope.display();
++        // A private app can open a new top-level window on a different monitor.
++        if cfg!(windows) && self.cfg.mode == Mode::Background {
++            if let Some(target) = self.binding() {
++                display = privacy::private_display(target, &windows, &self.b.capture.displays()).unwrap_or(display);
++            }
++        }
+         let bounds = self.b.capture.display_bounds(display).ok_or("unknown display")?;
+-        let windows = self.b.capture.windows();
+         let plan = match privacy::plan_capture(&self.cfg.scope, bounds, &windows) {
+             Ok(p) => p,
+             Err(why) => {
+--- a/clients/windows/src/win/capture.rs
++++ b/clients/windows/src/win/capture.rs
+@@ -29,7 +29,7 @@
+ use windows::Win32::Graphics::Gdi::{EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO};
+ use windows::Win32::System::WinRT::Direct3D11::{CreateDirect3D11DeviceFromDXGIDevice, IDirect3DDxgiInterfaceAccess};
+ use windows::Win32::System::WinRT::Graphics::Capture::IGraphicsCaptureItemInterop;
+-use windows::Win32::UI::WindowsAndMessaging::MONITORINFOF_PRIMARY;
++use windows::Win32::UI::WindowsAndMessaging::{GetWindowTextW, MONITORINFOF_PRIMARY};
+ use windows::core::{BOOL, Interface};
+
+ use super::jpeg::Jpeg;
+@@ -342,7 +342,28 @@
+     }
+
+     fn windows(&self) -> Vec<WindowInfo> {
+-        probe::windows().into_iter().map(|(_, w)| w).collect()
++        let mut windows = probe::windows();
++        // Prefer a bound window by exact title for monitor selection. The capture
++        // backend still checks ownership and paints in actual z-order.
++        if let Some(target) = self.target
++            && self.monitors.len() > 1
++            && let Ok(preferred) = std::env::var("FREEFALL_PREFERRED_WINDOW")
++            && !preferred.is_empty() && preferred.encode_utf16().count() < 255
++        {
++            let preferred_index = windows.iter().position(|(handle, w)| {
++                if w.owner != target || !w.on_screen {
++                    return false;
++                }
++                let mut title = [0u16; 256];
++                // SAFETY: read only the bound window's caption into a sized buffer.
++                let len = unsafe { GetWindowTextW(probe::hwnd(*handle), &mut title) };
++                len > 0 && title[..len as usize].iter().copied().eq(preferred.encode_utf16())
++            });
++            if let Some(i) = preferred_index {
++                windows[..=i].rotate_right(1);
++            }
++        }
++        windows.into_iter().map(|(_, w)| w).collect()
+     }
+
+     fn grab(&mut self, display: u32, plan: &CapturePlan) -> Result<Frame, String> {
