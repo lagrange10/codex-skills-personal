@@ -72,3 +72,14 @@ description: Windows 代理与 TUN 模式防“送中”网络环境体检、当
 - **不污染 Skill 仓库**：`net_check.py` 默认将日志写入 `%TEMP%\net-guard-kit-logs`，不要将本机日志或 JSON 快照存入 Skill 仓库。
 - **不绕过系统权限**：修改网卡 IPv6 必须走标准 Windows UAC 提权由用户确认；修改 Clash 配置前必须自动备份并通过语法校验。
 - **不擅自变更无关配置**：`fix_clash_dns_tun.py` 仅修改 `ipv6` / `dns` / `tun` 块，并自动恢复原有策略组选中的代理节点。
+
+## 重启后 DNS 反复失效
+
+如果重启后 TUN DNS 再次超时，而手动热重载后恢复，可先运行体检，再预览并执行常规 DNS 修复。确认修复有效后，可安装登录后守护：
+
+```powershell
+python scripts\startup_dns_guard.py --install
+python scripts\startup_dns_guard.py --status
+```
+
+计划任务登录后延迟一分钟启动，等待 Clash，连续两次探测 TUN DNS 超时才调用现有备份、校验与重载流程；健康时不修改。`--run` 可手动执行一次，`--uninstall` 移除计划任务。安装后移动 Python 或工具目录需重新安装。首次重启后应复测；这是一种自动恢复措施，不能证明启动配置的根因已解决。

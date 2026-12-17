@@ -140,3 +140,15 @@ python scripts\toggle_nic_ipv6.py --help
    因为 Clash TUN 虚拟网卡把自己设为 DNS（`198.18.0.2`），但如果配置文件里没配 `tun.dns-hijack` 或没启用 `dns.enable`，`198.18.0.2:53` 就会完全无响应；Windows 苦等 11 秒超时后回退去问运营商 DNS，从而拿到被污染的假 IP。启用 `dns-hijack` 与 `fake-ip` 后即可降至 1ms 左右。
 3. **工具包是否安全？会泄露代理信息吗？**
    所有脚本仅在本地运行，不上传任何配置。`fix_clash_dns_tun.py` 仅在内存中读取本地 API `secret` 用于触发热重载，**绝不打印任何密钥、节点服务器地址、密码或订阅链接**。
+
+## 六、登录后自动恢复 TUN DNS
+
+对于重启后 TUN DNS 再次超时、热重载后恢复的情况，可先完成上述体检和修复，再安装登录后守护：
+
+```powershell
+python scripts\startup_dns_guard.py --install
+python scripts\startup_dns_guard.py --status
+python scripts\startup_dns_guard.py --uninstall
+```
+
+任务在用户登录后延迟一分钟运行，等待 Clash 启动；DNS 连续两次超时才执行现有修复，修复后再次探测。可用 `--run` 手动检查；任务使用安装时的 Python 和脚本绝对路径，移动后需重新安装。首次重启后仍需复测。这是自动恢复措施，不代表已查明启动配置失效的根因。
