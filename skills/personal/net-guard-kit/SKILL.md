@@ -83,3 +83,5 @@ python scripts\startup_dns_guard.py --status
 ```
 
 计划任务登录后延迟一分钟启动，等待 Clash，连续两次探测 TUN DNS 超时才调用现有备份、校验与重载流程；健康时不修改。`--run` 可手动执行一次，`--uninstall` 移除计划任务。安装后移动 Python 或工具目录需重新安装。首次重启后应复测；这是一种自动恢复措施，不能证明启动配置的根因已解决。
+
+如果计划任务创建被拒绝，也可使用当前用户启动文件夹中的快捷方式运行 `pythonw.exe "<工具包>\scripts\startup_dns_guard.py" --run`。这种方式不由 `--status` 或 `--uninstall` 管理；卸载时删除自己创建的启动文件夹快捷方式。

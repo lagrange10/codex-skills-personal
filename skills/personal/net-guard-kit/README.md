@@ -152,3 +152,5 @@ python scripts\startup_dns_guard.py --uninstall
 ```
 
 任务在用户登录后延迟一分钟运行，等待 Clash 启动；DNS 连续两次超时才执行现有修复，修复后再次探测。可用 `--run` 手动检查；任务使用安装时的 Python 和脚本绝对路径，移动后需重新安装。首次重启后仍需复测。这是自动恢复措施，不代表已查明启动配置失效的根因。
+
+如果计划任务创建被拒绝，也可使用当前用户启动文件夹中的快捷方式运行 `pythonw.exe "<工具包>\scripts\startup_dns_guard.py" --run`。这种方式不由 `--status` 或 `--uninstall` 管理；卸载时删除自己创建的启动文件夹快捷方式。
