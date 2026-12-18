@@ -454,6 +454,133 @@ class NacosSkillInOneTests(unittest.TestCase):
             self.assertEqual(uc_ok.returncode, 0, uc_ok.stdout + uc_ok.stderr)
             self.assertEqual(json.loads(uc_ok.stdout)["status"], "ok")
 
+    def test_extra_skills_and_shared_rules_across_agents(self):
+        with tempfile.TemporaryDirectory(prefix="nacos-rules-extras-") as tmp:
+            base = Path(tmp)
+            _, repo_a = init_bare_and_device_a(base)
+
+            # Create a local private skill outside the public git repo
+            private_skill = base / "local-private" / "private-review"
+            private_skill.mkdir(parents=True)
+            (private_skill / "SKILL.md").write_text("---\nname: private-review\ndescription: Private\n---\n", encoding="utf-8")
+
+            # Create a canonical shared rule file
+            rule_src = base / "rules" / "coding-style.md"
+            rule_src.parent.mkdir(parents=True)
+            rule_src.write_text("# Coding Style\n- Keep it clean.\n", encoding="utf-8")
+
+            # Prepare agent roots and global rule files
+            codex_skills = base / "a-codex" / "personal"
+            claude_skills = base / "a-claude" / "skills"
+            agy_skills = base / "a-gemini" / "config" / "skills"
+            cursor_skills = base / "a-cursor" / "skills"
+            for p in (codex_skills, claude_skills, agy_skills, cursor_skills):
+                p.mkdir(parents=True)
+
+            codex_rule = base / "a-codex" / "AGENTS.md"
+            codex_rule.write_text(f"# Codex\nRead `{rule_src.as_posix()}` before coding.\n", encoding="utf-8")
+            claude_rule = base / "a-claude" / "CLAUDE.md"
+            claude_rule.write_text(f"@{codex_rule.as_posix()}\n\n# Claude notes\n", encoding="utf-8")
+            agy_rule = base / "a-gemini" / "config" / "GEMINI.md"
+            agy_rule.write_text("# My existing Gemini rule\nKeep writing vivid.\n", encoding="utf-8")
+            cursor_rule = base / "a-cursor" / "rules" / "nacos-shared-rules.md"
+
+            local_cfg = base / "nacos.local.json"
+            local_cfg.write_text(
+                json.dumps(
+                    {
+                        "schemaVersion": 1,
+                        "agents": {
+                            "codex": {
+                                "enabled": True,
+                                "skillsRoot": str(codex_skills),
+                                "detectRoot": str(codex_skills.parent),
+                                "ruleFile": str(codex_rule),
+                                "ruleMode": "marker-block",
+                            },
+                            "claude-code": {
+                                "enabled": True,
+                                "skillsRoot": str(claude_skills),
+                                "detectRoot": str(claude_skills.parent),
+                                "ruleFile": str(claude_rule),
+                                "ruleMode": "marker-block",
+                            },
+                            "antigravity": {
+                                "enabled": True,
+                                "skillsRoot": str(agy_skills),
+                                "detectRoot": str(agy_skills.parent),
+                                "ruleFile": str(agy_rule),
+                                "ruleMode": "marker-block",
+                            },
+                            "cursor": {
+                                "enabled": True,
+                                "skillsRoot": str(cursor_skills),
+                                "detectRoot": str(cursor_skills.parent),
+                                "ruleFile": str(cursor_rule),
+                                "ruleMode": "dedicated-file",
+                            },
+                        },
+                        "extraSkills": [
+                            {"name": "private-review", "source": str(private_skill)},
+                        ],
+                        "sharedRules": [
+                            {
+                                "id": "coding-style",
+                                "title": "Personal Coding Style",
+                                "path": str(rule_src),
+                                "when": "Before coding or reviewing",
+                                "note": "Follow personal style unless overridden by project rules.",
+                            }
+                        ],
+                    },
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
+
+            # 1. Link repo + extraSkills across all 4 agents
+            link_res = run_py("manage.py", "agents", "link", "--repo", str(repo_a), "--local-config", str(local_cfg), "--apply")
+            self.assertEqual(link_res.returncode, 0, link_res.stdout + link_res.stderr)
+            val_res = run_py("manage.py", "validate", "--repo", str(repo_a), "--all-agents", "--local-config", str(local_cfg))
+            self.assertEqual(val_res.returncode, 0, val_res.stdout + val_res.stderr)
+            for root in (codex_skills, claude_skills, agy_skills, cursor_skills):
+                self.assertTrue((root / "private-review" / "SKILL.md").is_file())
+
+            # 2. Rules validate fails before sync (antigravity & cursor missing)
+            rv_before = run_py("manage.py", "rules", "validate", "--repo", str(repo_a), "--local-config", str(local_cfg))
+            self.assertEqual(rv_before.returncode, 1)
+            rv_before_data = json.loads(rv_before.stdout)
+            self.assertEqual(rv_before_data["agents"]["codex"]["missing"], [])
+            self.assertEqual(rv_before_data["agents"]["claude-code"]["missing"], [])
+            self.assertEqual(rv_before_data["agents"]["antigravity"]["missing"], ["coding-style"])
+            self.assertEqual(rv_before_data["agents"]["cursor"]["missing"], ["coding-style"])
+
+            # 3. Preview rules sync does not write disk
+            rs_preview = run_py("manage.py", "rules", "sync", "--repo", str(repo_a), "--local-config", str(local_cfg))
+            self.assertEqual(rs_preview.returncode, 0, rs_preview.stdout + rs_preview.stderr)
+            self.assertFalse(cursor_rule.exists())
+            self.assertNotIn("nacos-skill-in-one:rules:start", agy_rule.read_text(encoding="utf-8"))
+
+            # 4. Apply rules sync: skips codex & claude-code (already referenced / @-included), updates antigravity & cursor
+            rs_apply = run_py("manage.py", "rules", "sync", "--repo", str(repo_a), "--local-config", str(local_cfg), "--apply")
+            self.assertEqual(rs_apply.returncode, 0, rs_apply.stdout + rs_apply.stderr)
+            rs_data = json.loads(rs_apply.stdout)
+            self.assertEqual(rs_data["agents"]["codex"]["status"], "up-to-date")
+            self.assertEqual(rs_data["agents"]["claude-code"]["status"], "up-to-date")
+            self.assertEqual(rs_data["agents"]["antigravity"]["status"], "updated")
+            self.assertEqual(rs_data["agents"]["cursor"]["status"], "updated")
+            # Preserves existing Antigravity rule content
+            agy_text = agy_rule.read_text(encoding="utf-8")
+            self.assertIn("Keep writing vivid.", agy_text)
+            self.assertIn(rule_src.as_posix(), agy_text)
+            self.assertTrue(cursor_rule.is_file())
+
+            # 5. Idempotent second run & validate passes
+            rs_again = run_py("manage.py", "rules", "sync", "--repo", str(repo_a), "--local-config", str(local_cfg), "--apply")
+            self.assertEqual(json.loads(rs_again.stdout)["agents"]["antigravity"]["status"], "up-to-date")
+            rv_after = run_py("manage.py", "rules", "validate", "--repo", str(repo_a), "--local-config", str(local_cfg))
+            self.assertEqual(rv_after.returncode, 0, rv_after.stdout + rv_after.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -24,18 +24,28 @@ SECRET_SCAN_RE = re.compile(
     re.IGNORECASE,
 )
 
+RULES_START = "<!-- nacos-skill-in-one:rules:start -->"
+RULES_END = "<!-- nacos-skill-in-one:rules:end -->"
+AT_INCLUDE_RE = re.compile(r"^\s*@([^\s]+)\s*$", re.MULTILINE)
+
 KNOWN_AGENTS = {
     "codex": {
         "skillsRoot": "~/.codex/skills/personal",
         "detectRoot": "~/.codex",
+        "ruleFile": "~/.codex/AGENTS.md",
+        "ruleMode": "marker-block",
     },
     "claude-code": {
         "skillsRoot": "~/.claude/skills",
         "detectRoot": "~/.claude",
+        "ruleFile": "~/.claude/CLAUDE.md",
+        "ruleMode": "marker-block",
     },
     "antigravity": {
         "skillsRoot": "~/.gemini/config/skills",
         "detectRoot": "~/.gemini",
+        "ruleFile": "~/.gemini/config/GEMINI.md",
+        "ruleMode": "marker-block",
     },
     "workbuddy": {
         "skillsRoot": "~/.workbuddy/skills",
@@ -44,6 +54,8 @@ KNOWN_AGENTS = {
     "cursor": {
         "skillsRoot": "~/.cursor/skills",
         "detectRoot": "~/.cursor",
+        "ruleFile": "~/.cursor/rules/nacos-shared-rules.md",
+        "ruleMode": "dedicated-file",
     },
     "agents": {
         "skillsRoot": "~/.agents/skills",
@@ -201,10 +213,14 @@ def resolve_agents(
             skills_root = resolve(repo, str(item["skillsRoot"]))
             detect_raw = item.get("detectRoot") or defaults.get(name, {}).get("detectRoot") or str(skills_root.parent)
             detect_root = resolve(repo, str(detect_raw))
+            rule_raw = item.get("ruleFile") or defaults.get(name, {}).get("ruleFile")
+            rule_mode = item.get("ruleMode") or defaults.get(name, {}).get("ruleMode")
             result[name] = {
                 "enabled": enabled,
                 "skillsRoot": skills_root,
                 "detectRoot": detect_root,
+                "ruleFile": resolve(repo, str(rule_raw)) if rule_raw else None,
+                "ruleMode": rule_mode,
                 "installed": detect_root.exists() or skills_root.exists(),
                 "source": "local-config",
             }
@@ -215,10 +231,13 @@ def resolve_agents(
             installed = detect_root.exists() or skills_root.exists()
             if not include_disabled and not installed and name != "codex":
                 continue
+            rule_raw = item.get("ruleFile")
             result[name] = {
                 "enabled": installed or name == "codex",
                 "skillsRoot": skills_root,
                 "detectRoot": detect_root,
+                "ruleFile": resolve(repo, str(rule_raw)) if rule_raw else None,
+                "ruleMode": item.get("ruleMode"),
                 "installed": installed,
                 "source": "auto-detect",
             }
@@ -232,10 +251,13 @@ def resolve_agents(
                 item = defaults[name]
                 skills_root = resolve(repo, item["skillsRoot"])
                 detect_root = resolve(repo, item["detectRoot"])
+                rule_raw = item.get("ruleFile")
                 filtered[name] = {
                     "enabled": True,
                     "skillsRoot": skills_root,
                     "detectRoot": detect_root,
+                    "ruleFile": resolve(repo, str(rule_raw)) if rule_raw else None,
+                    "ruleMode": item.get("ruleMode"),
                     "installed": detect_root.exists() or skills_root.exists(),
                     "source": "explicit",
                 }
@@ -421,11 +443,16 @@ def agents_init(args):
             if not installed and name != "codex":
                 continue
             enabled = True
-        agents_map[name] = {
+        agent_entry = {
             "enabled": enabled,
             "skillsRoot": spec["skillsRoot"],
             "detectRoot": spec["detectRoot"],
         }
+        if spec.get("ruleFile"):
+            agent_entry["ruleFile"] = spec["ruleFile"]
+        if spec.get("ruleMode"):
+            agent_entry["ruleMode"] = spec["ruleMode"]
+        agents_map[name] = agent_entry
 
     if requested is not None:
         unknown = [name for name in requested if name not in defaults]
@@ -442,6 +469,8 @@ def agents_init(args):
         "schemaVersion": 1,
         "agents": agents_map,
         "localOnlySkills": existing.get("localOnlySkills", {}) if isinstance(existing.get("localOnlySkills"), dict) else {},
+        "extraSkills": existing.get("extraSkills", []) if isinstance(existing.get("extraSkills"), list) else [],
+        "sharedRules": existing.get("sharedRules", []) if isinstance(existing.get("sharedRules"), list) else [],
     }
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -449,9 +478,137 @@ def agents_init(args):
     return 0
 
 
+def resolve_extra_skills(
+    repo: Path,
+    local_data: dict,
+    agent_name: str,
+    *,
+    skills: list[str] | None = None,
+    excludes: list[str] | None = None,
+) -> list[dict]:
+    raw_items = local_data.get("extraSkills")
+    if not isinstance(raw_items, list):
+        return []
+    wanted = set(skills or [])
+    excluded = set(excludes or [])
+    result = []
+    for item in raw_items:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name") or "").strip()
+        src_raw = str(item.get("source") or "").strip()
+        if not name or not src_raw:
+            continue
+        if wanted and name not in wanted:
+            continue
+        if name in excluded:
+            continue
+        allowed_agents = item.get("agents")
+        if isinstance(allowed_agents, list) and allowed_agents and agent_name not in allowed_agents:
+            continue
+        src = resolve(repo, src_raw)
+        result.append({"name": name, "source": src})
+    return result
+
+
+def link_extra_skills_for_agent(extras: list[dict], discovery: Path, *, apply: bool = False) -> dict:
+    created = []
+    planned = []
+    already_linked = []
+    skipped_self = []
+    conflicts = []
+    errors = []
+
+    for item in extras:
+        name = item["name"]
+        src = item["source"]
+        if not src.is_dir() or not (src / "SKILL.md").is_file():
+            errors.append({"name": name, "source": str(src), "reason": "extraSkill source missing or has no SKILL.md"})
+            continue
+        src_resolved = src.resolve()
+        entry = discovery / name
+        if same_path(entry, src_resolved):
+            skipped_self.append(name)
+            continue
+        if is_link(entry):
+            if entry.exists() and same_path(entry.resolve(), src_resolved):
+                already_linked.append(name)
+            else:
+                conflicts.append({
+                    "name": name,
+                    "entry": str(entry),
+                    "target": str(read_link_target(entry)),
+                    "expected": str(src_resolved),
+                    "reason": "existing link points to a different target",
+                })
+            continue
+        if os.path.lexists(entry):
+            conflicts.append({
+                "name": name,
+                "entry": str(entry),
+                "expected": str(src_resolved),
+                "reason": "ordinary file or directory collides with extraSkill",
+            })
+            continue
+        if apply:
+            discovery.mkdir(parents=True, exist_ok=True)
+            junction(entry, src_resolved)
+            created.append({"name": name, "entry": str(entry), "target": str(src_resolved)})
+        else:
+            planned.append({"name": name, "entry": str(entry), "target": str(src_resolved)})
+
+    return {
+        "created": created,
+        "planned": planned,
+        "alreadyLinked": already_linked,
+        "skippedSelf": skipped_self,
+        "conflicts": conflicts,
+        "errors": errors,
+    }
+
+
+def inspect_extra_skills_for_agent(extras: list[dict], discovery: Path) -> dict:
+    linked = []
+    missing = []
+    conflicts = []
+    broken = []
+    skipped_self = []
+    for item in extras:
+        name = item["name"]
+        src = item["source"]
+        if not src.is_dir() or not (src / "SKILL.md").is_file():
+            broken.append({"name": name, "source": str(src), "reason": "extraSkill source missing or has no SKILL.md"})
+            continue
+        src_resolved = src.resolve()
+        entry = discovery / name
+        if same_path(entry, src_resolved):
+            skipped_self.append(name)
+            continue
+        if is_link(entry):
+            if not entry.exists():
+                broken.append({"name": name, "entry": str(entry), "target": str(read_link_target(entry))})
+            elif same_path(entry.resolve(), src_resolved):
+                linked.append(name)
+            else:
+                conflicts.append({"name": name, "entry": str(entry), "target": str(entry.resolve()), "expected": str(src_resolved)})
+        elif os.path.lexists(entry):
+            conflicts.append({"name": name, "entry": str(entry), "reason": "ordinary directory collides with extraSkill"})
+        else:
+            missing.append(name)
+    return {
+        "count": len(extras),
+        "linked": linked,
+        "missing": missing,
+        "conflicts": conflicts,
+        "broken": broken,
+        "skippedSelf": skipped_self,
+    }
+
+
 def agents_link(args):
     repo = args.repo.resolve(strict=True)
     source, _, _ = paths(repo)
+    local_data = load_local_config(repo, args.local_config)
     selected = args.agent or None
     targets = resolve_agents(
         repo,
@@ -471,10 +628,18 @@ def agents_link(args):
             excludes=args.exclude,
             apply=args.apply,
         )
+        extras = resolve_extra_skills(repo, local_data, name, skills=args.skill, excludes=args.exclude)
+        extra_report = link_extra_skills_for_agent(extras, info["skillsRoot"], apply=args.apply) if extras else None
         results[name] = {
             "skillsRoot": str(info["skillsRoot"]),
             **data,
         }
+        if extra_report is not None:
+            results[name]["extraSkills"] = extra_report
+            if extra_report["errors"]:
+                has_errors = True
+            if extra_report["conflicts"]:
+                has_conflicts = True
         if data.get("errors"):
             has_errors = True
         if data.get("conflicts"):
@@ -485,6 +650,224 @@ def agents_link(args):
     if has_conflicts:
         return 2
     return 0
+
+
+def strip_managed_rules_block(text: str) -> str:
+    pattern = re.compile(
+        r"\r?\n?" + re.escape(RULES_START) + r".*?" + re.escape(RULES_END) + r"\r?\n?",
+        re.DOTALL,
+    )
+    return pattern.sub("\n", text)
+
+
+def normalize_path_variants(path: Path) -> set[str]:
+    candidates = [path]
+    try:
+        candidates.append(path.resolve())
+    except OSError:
+        pass
+    variants = set()
+    home = Path.home().resolve()
+    for p in candidates:
+        raw_posix = p.as_posix()
+        raw_win = str(p)
+        variants.add(raw_posix.lower())
+        variants.add(raw_win.lower())
+        try:
+            rel_home = p.relative_to(home).as_posix()
+            variants.add(f"~/{rel_home}".lower())
+            variants.add(f"~\\{rel_home.replace('/', '\\')}".lower())
+        except ValueError:
+            pass
+    return variants
+
+
+def text_references_rule(text: str, rule_path: Path, *, base_dir: Path, depth: int = 1) -> bool:
+    lowered = text.lower()
+    if any(v in lowered for v in normalize_path_variants(rule_path)):
+        return True
+    if depth <= 0:
+        return False
+    for match in AT_INCLUDE_RE.finditer(text):
+        inc_raw = match.group(1).strip()
+        inc_path = Path(inc_raw.replace("%USERPROFILE%", str(Path.home()))).expanduser()
+        if not inc_path.is_absolute():
+            inc_path = (base_dir / inc_path).resolve()
+        if inc_path.is_file():
+            try:
+                inc_text = inc_path.read_text(encoding="utf-8-sig")
+            except OSError:
+                continue
+            if text_references_rule(inc_text, rule_path, base_dir=inc_path.parent, depth=depth - 1):
+                return True
+    return False
+
+
+def render_rules_block(rules: list[dict]) -> str:
+    lines = [
+        RULES_START,
+        "## 共享个人规则指针（由 nacos-skill-in-one 维护）",
+        "",
+    ]
+    for rule in rules:
+        title = rule["title"]
+        when = rule["when"]
+        note = rule["note"]
+        path_str = rule["resolvedPath"].as_posix()
+        prefix = f"{when}，" if when else ""
+        suffix = f"；{note}" if note else "。"
+        lines.append(f"- **{title}**：{prefix}先读取 `{path_str}`{suffix}")
+    lines.append(RULES_END)
+    return "\n".join(lines)
+
+
+def compute_rule_file_update(existing_text: str, needed_rules: list[dict], rule_mode: str) -> str:
+    if rule_mode == "dedicated-file":
+        if not needed_rules:
+            return existing_text
+        block = render_rules_block(needed_rules)
+        return "# 共享个人规则\n\n" + block + "\n"
+
+    # marker-block mode: preserve everything outside managed markers
+    has_block = RULES_START in existing_text and RULES_END in existing_text
+    if not needed_rules:
+        if not has_block:
+            return existing_text
+        cleaned = strip_managed_rules_block(existing_text).strip()
+        return (cleaned + "\n") if cleaned else ""
+
+    block = render_rules_block(needed_rules)
+    if has_block:
+        pattern = re.compile(re.escape(RULES_START) + r".*?" + re.escape(RULES_END), re.DOTALL)
+        updated = pattern.sub(block, existing_text, count=1)
+        return updated if updated.endswith("\n") else updated + "\n"
+    if not existing_text.strip():
+        return block + "\n"
+    return existing_text.rstrip() + "\n\n" + block + "\n"
+
+
+def resolve_shared_rules(repo: Path, local_data: dict) -> list[dict]:
+    raw_rules = local_data.get("sharedRules")
+    if not isinstance(raw_rules, list):
+        return []
+    items = []
+    for idx, item in enumerate(raw_rules):
+        if not isinstance(item, dict):
+            continue
+        path_raw = str(item.get("path") or "").strip()
+        if not path_raw:
+            continue
+        rule_path = resolve(repo, path_raw)
+        items.append({
+            "id": str(item.get("id") or f"rule-{idx + 1}"),
+            "title": str(item.get("title") or rule_path.stem),
+            "path": path_raw,
+            "resolvedPath": rule_path,
+            "exists": rule_path.is_file(),
+            "when": str(item.get("when") or "").strip(),
+            "note": str(item.get("note") or "").strip(),
+            "agents": item.get("agents") if isinstance(item.get("agents"), list) else None,
+        })
+    return items
+
+
+def rules_sync(args):
+    repo = args.repo.resolve(strict=True)
+    local_data = load_local_config(repo, args.local_config)
+    shared_rules = resolve_shared_rules(repo, local_data)
+    targets = resolve_agents(
+        repo,
+        local_override=args.local_config,
+        codex_skills_root=args.codex_skills_root,
+        selected=args.agent or None,
+    )
+
+    missing_sources = [r["path"] for r in shared_rules if not r["exists"]]
+    report = {}
+    has_errors = bool(missing_sources)
+    for name, info in sorted(targets.items()):
+        rule_file: Path | None = info.get("ruleFile")
+        rule_mode = info.get("ruleMode") or "marker-block"
+        if not rule_file:
+            continue
+        applicable = [r for r in shared_rules if r["exists"] and (not r["agents"] or name in r["agents"])]
+        existing_text = rule_file.read_text(encoding="utf-8-sig") if rule_file.is_file() else ""
+        unmanaged_text = strip_managed_rules_block(existing_text)
+
+        already_referenced = []
+        needed = []
+        for rule in applicable:
+            if text_references_rule(unmanaged_text, rule["resolvedPath"], base_dir=rule_file.parent):
+                already_referenced.append(rule["id"])
+            else:
+                needed.append(rule)
+
+        new_text = compute_rule_file_update(existing_text, needed, rule_mode)
+        changed = new_text != existing_text
+        if args.apply and changed:
+            rule_file.parent.mkdir(parents=True, exist_ok=True)
+            rule_file.write_text(new_text, encoding="utf-8")
+
+        report[name] = {
+            "ruleFile": str(rule_file),
+            "ruleMode": rule_mode,
+            "exists": rule_file.is_file(),
+            "alreadyReferenced": already_referenced,
+            "managedRules": [r["id"] for r in needed],
+            "status": "updated" if (args.apply and changed) else ("would-update" if changed else "up-to-date"),
+        }
+
+    print(json.dumps({
+        "apply": args.apply,
+        "missingRuleSources": missing_sources,
+        "agents": report,
+    }, ensure_ascii=False, indent=2))
+    return 1 if has_errors else 0
+
+
+def rules_validate(args):
+    repo = args.repo.resolve(strict=True)
+    local_data = load_local_config(repo, args.local_config)
+    shared_rules = resolve_shared_rules(repo, local_data)
+    targets = resolve_agents(
+        repo,
+        local_override=args.local_config,
+        codex_skills_root=args.codex_skills_root,
+        selected=args.agent or None,
+    )
+
+    issues = []
+    for r in shared_rules:
+        if not r["exists"]:
+            issues.append(f"共享规则源文件不存在：{r['resolvedPath']}")
+
+    agent_reports = {}
+    for name, info in sorted(targets.items()):
+        rule_file: Path | None = info.get("ruleFile")
+        if not rule_file:
+            continue
+        applicable = [r for r in shared_rules if r["exists"] and (not r["agents"] or name in r["agents"])]
+        existing_text = rule_file.read_text(encoding="utf-8-sig") if rule_file.is_file() else ""
+        covered = []
+        missing = []
+        for rule in applicable:
+            if rule_file.is_file() and text_references_rule(existing_text, rule["resolvedPath"], base_dir=rule_file.parent):
+                covered.append(rule["id"])
+            else:
+                missing.append(rule["id"])
+                issues.append(f"[{name}] 全局规则入口缺少指针 {rule['id']}：{rule_file}")
+        agent_reports[name] = {
+            "ruleFile": str(rule_file),
+            "covered": covered,
+            "missing": missing,
+        }
+
+    print(json.dumps({
+        "status": "failed" if issues else "ok",
+        "issues": issues,
+        "agents": agent_reports,
+    }, ensure_ascii=False, indent=2))
+    return 1 if issues else 0
 
 
 def bootstrap(args):
@@ -568,10 +951,21 @@ def validate(args):
         codex_skills_root=args.codex_skills_root,
         selected=args.agent or None,
     )
+    local_data = load_local_config(repo, args.local_config)
     agent_reports = {}
     issues = []
     for name, info in sorted(targets.items()):
         detail = inspect_agent_directory(source, info["skillsRoot"])
+        extras = resolve_extra_skills(repo, local_data, name)
+        if extras:
+            extra_detail = inspect_extra_skills_for_agent(extras, info["skillsRoot"])
+            detail["extraSkills"] = extra_detail
+            for missing_name in extra_detail["missing"]:
+                issues.append(f"[{name}] 缺失 extraSkill 链接：{info['skillsRoot'] / missing_name}")
+            for conflict in extra_detail["conflicts"]:
+                issues.append(f"[{name}] extraSkill 链接冲突：{conflict['entry']}")
+            for broken in extra_detail["broken"]:
+                issues.append(f"[{name}] extraSkill 异常或悬空：{broken.get('entry') or broken.get('source')}")
         agent_reports[name] = detail
         for missing_name in detail["missing"]:
             issues.append(f"[{name}] 缺失链接：{info['skillsRoot'] / missing_name}")
@@ -943,6 +1337,24 @@ def main():
     pa.add_argument("--local-config", type=Path)
     pa.add_argument("--codex-skills-root", type=Path)
     pa.set_defaults(fn=agents_link)
+
+    p_rules = sub.add_parser("rules")
+    rules_sub = p_rules.add_subparsers(dest="rules_command", required=True)
+
+    pr = rules_sub.add_parser("sync")
+    pr.add_argument("--repo", type=Path, required=True)
+    pr.add_argument("--agent", action="append", default=[], help="Target agent ID; repeat or omit for all enabled agents")
+    pr.add_argument("--apply", action="store_true")
+    pr.add_argument("--local-config", type=Path)
+    pr.add_argument("--codex-skills-root", type=Path)
+    pr.set_defaults(fn=rules_sync)
+
+    pr = rules_sub.add_parser("validate")
+    pr.add_argument("--repo", type=Path, required=True)
+    pr.add_argument("--agent", action="append", default=[], help="Target agent ID; repeat or omit for all enabled agents")
+    pr.add_argument("--local-config", type=Path)
+    pr.add_argument("--codex-skills-root", type=Path)
+    pr.set_defaults(fn=rules_validate)
 
     p = sub.add_parser("validate")
     p.add_argument("--repo", type=Path, required=True)

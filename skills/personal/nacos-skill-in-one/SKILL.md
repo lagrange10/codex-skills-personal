@@ -66,11 +66,18 @@ Use an explicit mode when the user provides one:
 
 ```powershell
 python -X utf8 <skill-dir>/scripts/manage.py agents detect --repo <repo>
-python -X utf8 <skill-dir>/scripts/manage.py agents init --repo <repo> --agents codex,claude-code,antigravity,workbuddy
+python -X utf8 <skill-dir>/scripts/manage.py agents init --repo <repo> --agents codex,claude-code,antigravity,workbuddy,cursor,agents
 python -X utf8 <skill-dir>/scripts/manage.py agents link --repo <repo>
 python -X utf8 <skill-dir>/scripts/manage.py agents link --repo <repo> --apply
 python -X utf8 <skill-dir>/scripts/manage.py validate --repo <repo> --all-agents
+python -X utf8 <skill-dir>/scripts/manage.py rules sync --repo <repo>
+python -X utf8 <skill-dir>/scripts/manage.py rules sync --repo <repo> --apply
+python -X utf8 <skill-dir>/scripts/manage.py rules validate --repo <repo>
 ```
+
+此外，未入 Git 的本机配置 `nacos.local.json` 还支持两项纯本机治理配置（绝不随公开仓库推送）：
+- `extraSkills`：登记含公司/本机私密上下文、不宜上传公开仓库的本地 Skill（`name` + `source` + 可选 `agents`），由 `agents link` 和 `validate --all-agents` 与仓库 Skill 一起建 Junction 并校验。
+- `sharedRules`：登记共享个人规则文件（`id`、`title`、`path`、`when`、`note`、可选 `agents`），由 `rules sync [--apply]` 以幂等受管区块写入各 harness 的全局规则入口（Codex `AGENTS.md`、Claude Code `CLAUDE.md`、Antigravity `GEMINI.md`、Cursor `~/.cursor/rules/nacos-shared-rules.md`），自动识别已有引用与 `@` include 防重复，并由 `rules validate` 统一验收。
 
 也可直接调用底层 `scripts/migrate-agent-skills.py` 对任意自定义源和目标目录预览/应用（`--source`、`--canonical-root`、`--destination`、`--max-depth`、`--skill`、`--exclude`、`--agent-id`、`--apply`）。完成后再次预览以验证幂等性。
 
