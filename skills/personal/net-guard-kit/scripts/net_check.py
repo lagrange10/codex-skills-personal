@@ -1478,6 +1478,28 @@ def audit_clash_profile_text(profile_text: str) -> dict[str, Any]:
     domain_servers = fix_clash_dns_tun.extract_domain_proxy_servers(profile_text)
     covered_count = sum(1 for d in domain_servers if d.lower() in policy_keys)
     missing_policy_count = len(domain_servers) - covered_count
+    proxy_keys = {d.lower() for d in domain_servers}
+
+    # 国内直连 DNS 分流审计：除 +.cn 与代理节点自身外的 policy 条目。
+    cn_direct_keys = sorted(k for k in policy_keys if k != "+.cn" and k not in proxy_keys)
+    sensitive_hits = [k for k in cn_direct_keys if fix_clash_dns_tun.is_sensitive_policy_domain(k)]
+    policy_suffixes = {k[2:] for k in policy_keys if k.startswith("+.")}
+
+    def _policy_covers(key: str) -> bool:
+        if key in policy_keys:
+            return True
+        d = key[2:] if key.startswith("+.") else key
+        labels = d.split(".")
+        return any(".".join(labels[i:]) in policy_suffixes for i in range(len(labels)))
+
+    expected_cn_keys = fix_clash_dns_tun.build_cn_direct_policy_keys(
+        profile_text, cn_tld_covered="+.cn" in policy_keys
+    )
+    missing_cn = [k for k in expected_cn_keys if not _policy_covers(k)]
+    default_keys = {f"+.{d}" for d in fix_clash_dns_tun.DEFAULT_CN_DIRECT_POLICY_DOMAINS}
+    rule_direct_keys = set(fix_clash_dns_tun.extract_direct_rule_domains(profile_text))
+    # 样例只取内置公开基线（绝不输出订阅规则中的其他域名），并优先展示规则明确直连的。
+    missing_samples = sorted((k for k in missing_cn if k in default_keys), key=lambda k: (k not in rule_direct_keys, k))
 
     domestic_ns = [
         ns for ns in nameservers if any(kw in ns.lower() for kw in DOMESTIC_DNS_KEYWORDS)
@@ -1498,6 +1520,11 @@ def audit_clash_profile_text(profile_text: str) -> dict[str, Any]:
         "domains_after_geoip_cn": domains_after_geoip_cn,
         "has_claude_rule": has_claude_rule,
         "has_doh_proxy_rule": has_doh_proxy_rule,
+        "cn_direct_policy_count": len(cn_direct_keys),
+        # 仅在使用本地中继时才有意义：国内直连域名未分流到国内 DNS 会被海外 DoH 解析成境外 CDN。
+        "missing_cn_direct_policy_count": len(missing_cn) if uses_local_relay else 0,
+        "missing_cn_direct_samples": missing_samples[:5] if uses_local_relay else [],
+        "sensitive_policy_hits": sensitive_hits[:10],
     }
 
 
@@ -1536,11 +1563,13 @@ def check_risk_and_split_guard(ctx: CheckContext) -> CheckResult:
         clash_audit["profile_name"] = profile.name
 
         log.info(
-            "  活跃配置 %s | nameserver=%s | 域名节点防死锁覆盖=%d/%d | 缺失no-resolve=%d | GEOIP后域名规则=%d | Claude专属规则=%s",
+            "  活跃配置 %s | nameserver=%s | 域名节点防死锁覆盖=%d/%d | 国内直连DNS分流=%d(缺%d) | 缺失no-resolve=%d | GEOIP后域名规则=%d | Claude专属规则=%s",
             profile.name,
             clash_audit["nameservers"] or "无",
             clash_audit["covered_policy_count"],
             clash_audit["domain_proxy_count"],
+            clash_audit["cn_direct_policy_count"],
+            clash_audit["missing_cn_direct_policy_count"],
             clash_audit["ip_rules_missing_no_resolve"],
             clash_audit["domains_after_geoip_cn"],
             "有" if clash_audit["has_claude_rule"] else "无",
@@ -1581,6 +1610,30 @@ def check_risk_and_split_guard(ctx: CheckContext) -> CheckResult:
                 Recommendation(
                     "dns_deadlock_risk",
                     f"检测到 {clash_audit['missing_policy_count']} 个域名形式代理节点未纳入 dns.nameserver-policy，切换至这些节点时可能触发 DNS 死锁；请重跑 startup_dns_guard.py --run 或 fix_clash_dns_tun.py --relay。",
+                    2,
+                )
+            )
+
+        if clash_audit["sensitive_policy_hits"]:
+            hits = ", ".join(clash_audit["sensitive_policy_hits"])
+            warnings.append(f"nameserver-policy 误入海外敏感域名 ({hits})")
+            recs.append(
+                Recommendation(
+                    "sensitive_policy_leak",
+                    f"dns.nameserver-policy 把海外敏感域名 ({hits}) 交给国内 DNS 解析，将造成 DNS 泄露；请移除这些条目，或重跑 fix_clash_dns_tun.py --relay 127.0.0.1:1054 重新生成。",
+                    3,
+                )
+            )
+
+        if clash_audit["missing_cn_direct_policy_count"] > 0:
+            samples = ", ".join(clash_audit["missing_cn_direct_samples"]) or "规则直连域名"
+            warnings.append(
+                f"{clash_audit['missing_cn_direct_policy_count']} 个国内直连域名未分流到国内 DNS (如 {samples})"
+            )
+            recs.append(
+                Recommendation(
+                    "cn_direct_dns_missing",
+                    "使用本地代理 DoH 中继时，国内直连域名（如 B 站/百度）若未进入 nameserver-policy，会被海外 DoH 解析成港日韩 CDN，直连时超时/302 跳国际版或被 GEOIP,CN 误判走代理；请重跑 startup_dns_guard.py --run 或 fix_clash_dns_tun.py --relay 127.0.0.1:1054。",
                     2,
                 )
             )

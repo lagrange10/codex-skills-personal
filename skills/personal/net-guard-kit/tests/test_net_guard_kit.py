@@ -113,6 +113,175 @@ rules:
         self.assertEqual(once, twice)
 
 
+class TestCnDirectDnsSplit(unittest.TestCase):
+    """国内直连域名 DNS 分流：B 站等直连域名不得再经海外 DoH 解析，且敏感域名绝不进国内 DNS。"""
+
+    PROFILE = """mixed-port: 7890
+dns:
+  enable: true
+  nameserver:
+    - '127.0.0.1:1054'
+  nameserver-policy:
+    '+.cn': '223.5.5.5'
+proxies:
+  - {name: 'dom-node', type: ss, server: secret-node-a.example.invalid, port: 443}
+  - {name: 'ip-node', type: ss, server: 198.51.100.7, port: 443}
+proxy-groups:
+  -
+    name: '🚀 节点选择'
+    type: select
+    proxies:
+      - 'dom-node'
+      - DIRECT
+  -
+    name: '📺 哔哩哔哩'
+    type: select
+    proxies:
+      - DIRECT
+      - '🚀 节点选择'
+  - {name: '🇨🇳 中国大陆', type: select, proxies: [DIRECT, ip-node]}
+  - {name: '🔁 嵌套直连', type: select, proxies: ['📺 哔哩哔哩', dom-node]}
+  - name: '⭕️ 代理组'
+    type: select
+    proxies: ['🚀 节点选择', DIRECT]
+rules:
+  - 'DOMAIN-SUFFIX,claude.ai,🚀 节点选择'
+  - 'DOMAIN-SUFFIX,bilibili.com,📺 哔哩哔哩'
+  - 'DOMAIN-SUFFIX,hdslb.com,📺 哔哩哔哩'
+  - 'DOMAIN,manga.bilibili.com,📺 哔哩哔哩'
+  - 'DOMAIN-SUFFIX,bilibili.cn,📺 哔哩哔哩'
+  - 'DOMAIN-SUFFIX,biliintl.com,📺 哔哩哔哩'
+  - 'DOMAIN-SUFFIX,example-cn-site.com,🔁 嵌套直连'
+  - 'DOMAIN-SUFFIX,google.com,DIRECT'
+  - 'DOMAIN-SUFFIX,checkmyip.com,🇨🇳 中国大陆'
+  - 'DOMAIN,direct-only.example.org,DIRECT'
+  - 'DOMAIN-SUFFIX,zhihu.com,⭕️ 代理组'
+  - 'DOMAIN-SUFFIX,local,DIRECT'
+  - 'GEOIP,CN,🇨🇳 中国大陆'
+  - 'MATCH,🚀 节点选择'
+"""
+
+    def test_parse_proxy_groups_block_and_flow_styles(self) -> None:
+        groups = fix_clash_dns_tun.parse_proxy_groups(self.PROFILE)
+        self.assertEqual(groups["📺 哔哩哔哩"], ["DIRECT", "🚀 节点选择"])
+        self.assertEqual(groups["🇨🇳 中国大陆"], ["DIRECT", "ip-node"])
+        self.assertEqual(groups["⭕️ 代理组"], ["🚀 节点选择", "DIRECT"])
+        direct = fix_clash_dns_tun.resolve_direct_groups(groups)
+        self.assertEqual(direct, {"📺 哔哩哔哩", "🇨🇳 中国大陆", "🔁 嵌套直连"})
+
+    def test_extract_direct_rule_domains_filters_proxy_sensitive_and_intl(self) -> None:
+        keys = fix_clash_dns_tun.extract_direct_rule_domains(self.PROFILE)
+        self.assertIn("+.bilibili.com", keys)
+        self.assertIn("+.hdslb.com", keys)
+        self.assertIn("manga.bilibili.com", keys)  # 精确 DOMAIN 不加 +.
+        self.assertIn("+.example-cn-site.com", keys)  # 嵌套组默认首选递归落到 DIRECT
+        self.assertIn("direct-only.example.org", keys)
+        for bad in ("+.claude.ai", "+.google.com", "+.checkmyip.com", "+.biliintl.com", "+.zhihu.com", "+.local"):
+            self.assertNotIn(bad, keys)
+
+    def test_build_cn_direct_policy_keys_dedup_fold_and_respect_proxy(self) -> None:
+        keys = fix_clash_dns_tun.build_cn_direct_policy_keys(self.PROFILE)
+        self.assertEqual(keys, sorted(keys))
+        self.assertEqual(len(keys), len(set(keys)))
+        self.assertIn("+.bilibili.com", keys)
+        self.assertIn("+.baidu.com", keys)  # 内置基线
+        self.assertNotIn("manga.bilibili.com", keys)  # 被 +.bilibili.com 折叠
+        self.assertNotIn("+.bilibili.cn", keys)  # 已由 +.cn 覆盖
+        self.assertNotIn("+.qpic.cn", keys)
+        self.assertNotIn("+.zhihu.com", keys)  # 用户显式分流到代理组，内置基线跳过
+        self.assertFalse(any(fix_clash_dns_tun.is_sensitive_policy_domain(k) for k in keys))
+        self.assertNotIn("secret-node-a.example.invalid", keys)
+        minimal = fix_clash_dns_tun.build_cn_direct_policy_keys(self.PROFILE, include_default_list=False)
+        self.assertNotIn("+.baidu.com", minimal)
+        self.assertIn("+.bilibili.com", minimal)
+
+    def test_sensitive_guard_keywords_and_suffixes(self) -> None:
+        for d in ("claude.ai", "api.anthropic.com", "chatgpt.com", "www.google.com.hk", "checkmyip.com",
+                  "x.com", "abs.twimg.x.com", "youtu.be", "cn.bing.com", "cloudflare-dns.com", "1.1.1.1"):
+            self.assertTrue(fix_clash_dns_tun.is_sensitive_policy_domain(d), d)
+        for d in ("bilibili.com", "box.com", "hdslb.com", "baidu.com"):
+            self.assertFalse(fix_clash_dns_tun.is_sensitive_policy_domain(d), d)
+
+    def test_build_dns_tun_block_writes_single_string_cn_entries_and_fails_closed(self) -> None:
+        keys = fix_clash_dns_tun.build_cn_direct_policy_keys(self.PROFILE)
+        block = fix_clash_dns_tun.build_dns_tun_block(
+            relay_addr="127.0.0.1:1054",
+            direct_policy_domains=["secret-node-a.example.invalid"],
+            include_cn_policy=True,
+            cn_direct_domains=keys,
+        )
+        self.assertIn("    '+.cn': '223.5.5.5'\n", block)
+        self.assertIn("    '+.bilibili.com': '223.5.5.5'\n", block)
+        self.assertIn("    'secret-node-a.example.invalid': '223.5.5.5'\n", block)
+        for bad in ("claude.ai", "google.com", "checkmyip.com", "- 223.5.5.5'\n    -"):
+            self.assertNotIn(bad, block.split("nameserver-policy:", 1)[1])
+        # 只允许单字符串值：policy 段内不得出现 YAML 列表
+        policy = block.split("nameserver-policy:\n", 1)[1].split("tun:", 1)[0]
+        for line in policy.splitlines():
+            self.assertRegex(line, r"^    '[^']+': '223\.5\.5\.5'$")
+        self.assertIn("  nameserver:\n    - '127.0.0.1:1054'\n", block)
+        for unsafe in (["+.google.com"], ["+.com"], ["*"], ["+.claude.ai"], ["+.biliintl.com"]):
+            with self.assertRaises(ValueError):
+                fix_clash_dns_tun.build_dns_tun_block("127.0.0.1:1054", [], True, unsafe)
+
+    def test_patch_profile_idempotent_and_preserves_other_sections(self) -> None:
+        keys = fix_clash_dns_tun.build_cn_direct_policy_keys(self.PROFILE)
+        block = fix_clash_dns_tun.build_dns_tun_block("127.0.0.1:1054", ["secret-node-a.example.invalid"], True, keys)
+        once = fix_clash_dns_tun.patch_profile_content(self.PROFILE, block)
+        keys2 = fix_clash_dns_tun.build_cn_direct_policy_keys(once)
+        self.assertEqual(keys, keys2)
+        twice = fix_clash_dns_tun.patch_profile_content(
+            once, fix_clash_dns_tun.build_dns_tun_block("127.0.0.1:1054", ["secret-node-a.example.invalid"], True, keys2)
+        )
+        self.assertEqual(once, twice)
+        for section in ("proxies:", "proxy-groups:", "rules:"):
+            self.assertEqual(self.PROFILE.split(section, 1)[1], once.split(section, 1)[1])
+
+    def test_startup_guard_does_not_roll_back_cn_policy(self) -> None:
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as td:
+            profile = Path(td) / "p.yml"
+            profile.write_text(self.PROFILE, encoding="utf-8")
+            written: list[str] = []
+
+            def fake_write(_clash_dir, prof, _exe, new_text):
+                written.append(new_text)
+                prof.write_text(new_text, encoding="utf-8")
+
+            with mock.patch.object(startup_dns_guard, "_write_validated_profile", side_effect=fake_write):
+                self.assertTrue(startup_dns_guard.ensure_dns_config(Path(td), profile, Path("clash.exe")))
+                self.assertFalse(startup_dns_guard.ensure_dns_config(Path(td), profile, Path("clash.exe")))
+            self.assertEqual(len(written), 1)
+            self.assertIn("'+.bilibili.com': '223.5.5.5'", written[0])
+            self.assertIn("'+.hdslb.com': '223.5.5.5'", written[0])
+
+    def test_audit_detects_missing_cn_policy_and_sensitive_hits(self) -> None:
+        audit = net_check.audit_clash_profile_text(self.PROFILE)
+        self.assertGreater(audit["missing_cn_direct_policy_count"], 0)
+        self.assertIn("+.bilibili.com", audit["missing_cn_direct_samples"])
+        self.assertEqual(audit["sensitive_policy_hits"], [])
+        self.assertNotIn("secret-node-a.example.invalid", str(audit))
+
+        keys = fix_clash_dns_tun.build_cn_direct_policy_keys(self.PROFILE)
+        block = fix_clash_dns_tun.build_dns_tun_block("127.0.0.1:1054", ["secret-node-a.example.invalid"], True, keys)
+        fixed = fix_clash_dns_tun.patch_profile_content(self.PROFILE, block)
+        audit2 = net_check.audit_clash_profile_text(fixed)
+        self.assertEqual(audit2["missing_cn_direct_policy_count"], 0)
+        self.assertEqual(audit2["missing_policy_count"], 0)
+        self.assertEqual(audit2["cn_direct_policy_count"], len(keys))
+        self.assertNotIn("secret-node-a.example.invalid", str(audit2))
+
+        leaky = fixed.replace("    '+.cn': '223.5.5.5'\n", "    '+.cn': '223.5.5.5'\n    '+.claude.ai': '223.5.5.5'\n")
+        audit3 = net_check.audit_clash_profile_text(leaky)
+        self.assertEqual(audit3["sensitive_policy_hits"], ["+.claude.ai"])
+
+    def test_audit_skips_cn_missing_when_not_using_relay(self) -> None:
+        audit = net_check.audit_clash_profile_text(TestFixClashDnsTun.SAMPLE_PROFILE)
+        self.assertEqual(audit["missing_cn_direct_policy_count"], 0)
+        self.assertEqual(audit["cn_direct_policy_count"], 0)
+
+
 class TestStartupDnsGuard(unittest.TestCase):
     def test_optimize_rules_moves_geoip_and_adds_no_resolve(self) -> None:
         body = (

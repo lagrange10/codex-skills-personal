@@ -74,6 +74,271 @@ tun:
 """
 
 
+CN_DIRECT_DNS = "223.5.5.5"
+
+# 国内常用直连站点的 DNS 基线（仅后缀，统一写为 '+.domain'）。
+# 背景：使用本地代理 DoH 中继时，未进入 nameserver-policy 的国内 .com/.net 域名会经海外 DoH
+# 解析出港/日/韩 CDN IP；直连规则（如 B 站）随后从国内硬连境外边缘，表现为超时、10054 或 302 跳国际版。
+DEFAULT_CN_DIRECT_POLICY_DOMAINS: tuple[str, ...] = (
+    # 哔哩哔哩
+    "bilibili.com", "biliapi.com", "biliapi.net", "bilivideo.com", "bilivideo.net",
+    "hdslb.com", "hdslb.org", "acgvideo.com", "biliimg.com", "bilicomics.com",
+    "bilicdn1.com", "bilicdn2.com", "bilicdn3.com", "bilicdn4.com", "bilicdn5.com",
+    "bilibilipay.com", "biligame.com", "biligame.net",
+    # 百度
+    "baidu.com", "bdstatic.com", "bdimg.com", "baidubce.com", "bcebos.com",
+    # 腾讯
+    "qq.com", "gtimg.com", "qpic.cn", "qlogo.cn", "qcloud.com", "myqcloud.com", "tencent.com",
+    "tenpay.com", "wechat.com",
+    # 阿里
+    "taobao.com", "tmall.com", "alicdn.com", "alipay.com", "aliyun.com", "aliyuncs.com",
+    "alibaba.com", "tbcdn.cn", "mmstat.com", "amap.com", "autonavi.com",
+    # 京东 / 美团 / 携程
+    "jd.com", "360buyimg.com", "jdcloud.com", "meituan.com", "meituan.net", "dianping.com", "ctrip.com",
+    # 知乎 / 微博 / 网易
+    "zhihu.com", "zhimg.com", "weibo.com", "sinaimg.com", "sina.com",
+    "163.com", "126.com", "126.net", "127.net", "netease.com",
+    # 字节 / 小红书
+    "douyin.com", "douyinpic.com", "douyinvod.com", "bytedance.com", "byteimg.com",
+    "bytecdn.cn", "toutiao.com", "snssdk.com", "pstatp.com", "xiaohongshu.com", "xhscdn.com",
+    # 视频 / 终端厂商
+    "youku.com", "iqiyi.com", "iqiyipic.com", "mgtv.com", "mi.com", "xiaomi.com", "huawei.com",
+    "hicloud.com", "vivo.com", "oppo.com",
+)
+
+# 硬性风控排除（Fail-Closed）：海外敏感/AI/检测类域名绝不允许走国内 DNS（代理节点自身防死锁例外）。
+SENSITIVE_POLICY_KEYWORDS: tuple[str, ...] = (
+    "claude", "anthropic", "openai", "chatgpt", "oaistatic", "oaiusercontent",
+    "google", "gstatic", "googleapis", "googlevideo", "gemini", "youtube", "ytimg",
+    "doubleclick", "checkmyip", "ipinfo", "ipify", "ipleak", "browserleaks", "dnsleak",
+    "whoer", "cloudflare", "github", "twitter", "telegram", "discord", "reddit",
+    "facebook", "instagram", "whatsapp", "bing", "perplexity", "poe.com", "x.ai",
+)
+SENSITIVE_POLICY_SUFFIXES: tuple[str, ...] = (
+    "x.com", "t.co", "t.me", "youtu.be", "ggpht.com", "meta.com", "fb.com", "goo.gl",
+    "1.1.1.1", "dns.google",
+)
+# 国际版或海外专用分支：即使规则直连也不放进国内 DNS，避免拿到不适配的解析。
+INTL_VARIANT_KEYWORDS: tuple[str, ...] = ("biliintl", "bilibili.tv")
+
+_DOMAIN_RE = re.compile(r"^(?=.{1,253}$)(?:[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$")
+
+
+def is_sensitive_policy_domain(domain: str) -> bool:
+    """判断域名是否命中海外敏感关键词/后缀（命中即禁止写入国内 nameserver-policy）。"""
+    d = domain.strip().lower().lstrip("+*.")
+    if not d:
+        return True
+    if any(kw in d for kw in SENSITIVE_POLICY_KEYWORDS):
+        return True
+    return any(d == s or d.endswith("." + s) for s in SENSITIVE_POLICY_SUFFIXES)
+
+
+def _normalize_domain(domain: str) -> str | None:
+    """规范化为不带前缀的小写域名；非法、单标签或含通配符时返回 None。"""
+    d = domain.strip().strip("'\"").lower().rstrip(".")
+    if d.startswith("+."):
+        d = d[2:]
+    elif d.startswith("."):
+        d = d[1:]
+    if not d or "*" in d or "+" in d or "." not in d or not _DOMAIN_RE.match(d):
+        return None
+    return d
+
+
+def _is_safe_cn_policy_key(key: str) -> bool:
+    """国内直连 policy 键的最终闸门：非宽泛通配、合法域名且未命中敏感/国际版名单。"""
+    d = _normalize_domain(key)
+    if d is None:
+        return False
+    return not is_sensitive_policy_domain(d) and not any(kw in d for kw in INTL_VARIANT_KEYWORDS)
+
+
+def _top_sections(profile_text: str):
+    """逐行状态机：产出 (顶级段名, 行)，只按无缩进的顶级键切段，防止跨段误读。"""
+    section = ""
+    for line in profile_text.splitlines():
+        if line and not line.startswith((" ", "\t", "#", "-")) and ":" in line:
+            section = line.split(":", 1)[0].strip().lower()
+            continue
+        yield section, line
+
+
+def _strip_yaml_scalar(value: str) -> str:
+    v = value.strip()
+    if len(v) >= 2 and v[0] == v[-1] and v[0] in "'\"":
+        v = v[1:-1]
+        if value.strip().startswith("'"):
+            v = v.replace("''", "'")
+    return v.strip()
+
+
+def parse_proxy_groups(profile_text: str) -> dict[str, list[str]]:
+    """离线解析 proxy-groups：返回 {组名: [按顺序的候选项]}，兼容块式与 {name:..., proxies:[...]} 流式写法。"""
+    groups: dict[str, list[str]] = {}
+    item_indent: int | None = None
+    name: str | None = None
+    opts: list[str] = []
+    in_proxies = False
+    proxies_key_indent = -1
+
+    def flush() -> None:
+        if name is not None and name not in groups:
+            groups[name] = [o for o in opts if o]
+
+    for section, line in _top_sections(profile_text):
+        if section != "proxy-groups":
+            continue
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        indent = len(line) - len(line.lstrip(" "))
+        if stripped.startswith("-") and (item_indent is None or indent == item_indent):
+            item_indent = indent
+            flush()
+            name, opts, in_proxies = None, [], False
+            rest = stripped[1:].strip()
+            if not rest:
+                continue
+            flow = re.match(r"^\{(.*)\}$", rest)
+            if flow:
+                body = flow.group(1)
+                m_name = re.search(r"\bname\s*:\s*('[^']*'|\"[^\"]*\"|[^,}]+)", body)
+                m_px = re.search(r"\bproxies\s*:\s*\[([^\]]*)\]", body)
+                if m_name:
+                    name = _strip_yaml_scalar(m_name.group(1))
+                    opts = [_strip_yaml_scalar(x) for x in m_px.group(1).split(",")] if m_px else []
+                continue
+            stripped = rest
+            indent = indent + (len(line.lstrip(" ")) - len(line.lstrip(" ")[1:].lstrip(" ")))
+        if in_proxies:
+            if stripped.startswith("-") and indent >= proxies_key_indent:
+                opts.append(_strip_yaml_scalar(stripped[1:]))
+                continue
+            in_proxies = False
+        m_kv = re.match(r"^([A-Za-z0-9_-]+)\s*:\s*(.*)$", stripped)
+        if not m_kv:
+            continue
+        key, val = m_kv.group(1).lower(), m_kv.group(2).strip()
+        if key == "name":
+            name = _strip_yaml_scalar(val)
+        elif key == "proxies":
+            inline = re.match(r"^\[(.*)\]$", val)
+            if inline:
+                opts = [_strip_yaml_scalar(x) for x in inline.group(1).split(",") if x.strip()]
+            elif not val:
+                in_proxies = True
+                proxies_key_indent = indent
+    flush()
+    return groups
+
+
+def resolve_direct_groups(groups: dict[str, list[str]]) -> set[str]:
+    """按各组默认首选项（第一项）递归判定最终是否落到 DIRECT（离线、幂等，不受临时手动切换影响）。"""
+    result: set[str] = set()
+    for name in groups:
+        seen: set[str] = set()
+        cur = name
+        while cur in groups and cur not in seen:
+            seen.add(cur)
+            opts = groups[cur]
+            if not opts:
+                break
+            cur = opts[0]
+        if cur == "DIRECT":
+            result.add(name)
+    return result
+
+
+def extract_rule_domain_targets(profile_text: str) -> list[tuple[str, str, str]]:
+    """提取 rules 中的 (类型, 规范化域名, 目标) ，仅限 DOMAIN / DOMAIN-SUFFIX。"""
+    out: list[tuple[str, str, str]] = []
+    for section, line in _top_sections(profile_text):
+        if section != "rules":
+            continue
+        s = line.strip()
+        if not s.startswith("-"):
+            continue
+        parts = [p.strip() for p in _strip_yaml_scalar(s[1:]).split(",")]
+        if len(parts) < 3:
+            continue
+        rt = parts[0].upper()
+        if rt not in ("DOMAIN", "DOMAIN-SUFFIX"):
+            continue
+        d = _normalize_domain(parts[1])
+        if d:
+            out.append((rt, d, parts[2]))
+    return out
+
+
+def extract_direct_rule_domains(profile_text: str, live_direct_groups: set[str] | None = None) -> list[str]:
+    """提取明确直连（DIRECT 或默认首选为 DIRECT 的策略组）的规则域名，返回 policy 键（后缀为 '+.x'，精确为 'x'）。
+
+    默认只按配置文件静态判定（保证幂等）；live_direct_groups 可额外传入运行态 now==DIRECT 的组名。
+    已过滤海外敏感域名与国际版分支。
+    """
+    direct_targets = {"DIRECT"} | resolve_direct_groups(parse_proxy_groups(profile_text))
+    if live_direct_groups:
+        direct_targets |= set(live_direct_groups)
+    keys: list[str] = []
+    for rt, d, target in extract_rule_domain_targets(profile_text):
+        if target not in direct_targets:
+            continue
+        key = f"+.{d}" if rt == "DOMAIN-SUFFIX" else d
+        if _is_safe_cn_policy_key(key):
+            keys.append(key)
+    return sorted(dict.fromkeys(keys))
+
+
+def _covered_by_suffix(domain: str, suffixes: set[str]) -> bool:
+    parts = domain.split(".")
+    return any(".".join(parts[i:]) in suffixes for i in range(len(parts)))
+
+
+def build_cn_direct_policy_keys(
+    profile_text: str,
+    include_default_list: bool = True,
+    include_rule_domains: bool = True,
+    cn_tld_covered: bool = True,
+    live_direct_groups: set[str] | None = None,
+) -> list[str]:
+    """合并内置国内基线与规则直连域名，生成去重、折叠、排序后的国内 DNS policy 键。
+
+    - 内置基线中被配置显式分流到代理的后缀会跳过（尊重用户意图）；
+    - '+.cn' 已覆盖的 .cn 域名不重复写入；
+    - 被父级 '+.' 后缀覆盖的子域/精确键折叠掉；
+    - 全部键再次经过敏感黑名单与宽泛通配闸门。
+    """
+    candidates: list[str] = []
+    if include_default_list:
+        direct_targets = {"DIRECT"} | resolve_direct_groups(parse_proxy_groups(profile_text))
+        if live_direct_groups:
+            direct_targets |= set(live_direct_groups)
+        proxied_suffixes = {
+            d for rt, d, target in extract_rule_domain_targets(profile_text)
+            if rt == "DOMAIN-SUFFIX" and target not in direct_targets
+        }
+        candidates.extend(f"+.{d}" for d in DEFAULT_CN_DIRECT_POLICY_DOMAINS if d not in proxied_suffixes)
+    if include_rule_domains:
+        candidates.extend(extract_direct_rule_domains(profile_text, live_direct_groups))
+
+    safe = [k for k in dict.fromkeys(candidates) if _is_safe_cn_policy_key(k)]
+    suffixes = {k[2:] for k in safe if k.startswith("+.")}
+    if cn_tld_covered:
+        suffixes.add("cn")
+    result: list[str] = []
+    for key in safe:
+        d = key[2:] if key.startswith("+.") else key
+        parent = d.split(".", 1)[1] if key.startswith("+.") and "." in d else None
+        if key.startswith("+."):
+            if parent and _covered_by_suffix(parent, suffixes):
+                continue
+        elif _covered_by_suffix(d, suffixes):
+            continue
+        result.append(key)
+    return sorted(result)
+
+
 def find_active_profile(clash_dir: Path) -> Path | None:
     """从 profiles/list.yml 解析当前激活的 Profile 文件路径。"""
     profiles_dir = clash_dir / "profiles"
@@ -198,17 +463,34 @@ def build_dns_tun_block(
     relay_addr: str | None = None,
     direct_policy_domains: list[str] | None = None,
     include_cn_policy: bool = True,
+    cn_direct_domains: list[str] | None = None,
 ) -> str:
-    """构建 ipv6/dns/tun 区块；启用 --relay 时仅使用本地代理 DoH 中继作为默认上游。"""
+    """构建 ipv6/dns/tun 区块；启用 --relay 时仅使用本地代理 DoH 中继作为默认上游。
+
+    direct_policy_domains：域名形式代理节点（防死锁，豁免敏感名单）；
+    cn_direct_domains：国内直连域名 policy 键，任何一项未通过敏感/宽泛闸门即抛 ValueError 拒绝生成（Fail-Closed）。
+    """
     if not relay_addr:
         return DEFAULT_DNS_TUN_BLOCK
 
     policy_entries: list[tuple[str, str]] = []
+    seen_keys: set[str] = set()
+
+    def add(key: str) -> None:
+        if key and key not in seen_keys:
+            seen_keys.add(key)
+            policy_entries.append((key, CN_DIRECT_DNS))
+
     if include_cn_policy:
-        policy_entries.append(("+.cn", "223.5.5.5"))
+        add("+.cn")
     for domain in direct_policy_domains or []:
         if domain and domain != "+.cn":
-            policy_entries.append((domain, "223.5.5.5"))
+            add(domain)
+    bad = [k for k in (cn_direct_domains or []) if not _is_safe_cn_policy_key(k)]
+    if bad:
+        raise ValueError(f"拒绝写入 {len(bad)} 个不安全的国内 DNS 分流键（敏感/宽泛/非法）")
+    for key in cn_direct_domains or []:
+        add(key)
 
     policy_block = ""
     if policy_entries:
@@ -392,7 +674,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dry-run", action="store_true", help="仅预览将要修改的文件与内容，不写入磁盘")
     parser.add_argument("--no-reload", action="store_true", help="仅修改配置文件，不通过 REST API 触发热重载")
     parser.add_argument("--relay", default=None, help="可选：使用本地代理 DoH 中继（如 127.0.0.1:1054）作为 dns.nameserver，避免 DNS 泄露")
-    parser.add_argument("--no-cn-policy", action="store_true", help="配合 --relay 使用时，不为 +.cn 配置国内 nameserver-policy")
+    parser.add_argument("--no-cn-policy", action="store_true", help="配合 --relay 使用时，不写入任何国内 nameserver-policy（+.cn、内置国内基线与规则直连域名），仅保留代理节点防死锁条目")
+    parser.add_argument("--no-cn-direct-list", action="store_true", help="配合 --relay 使用时，不写入内置国内常用 .com/.net 直连域名基线")
+    parser.add_argument("--no-cn-rule-domains", action="store_true", help="配合 --relay 使用时，不从 rules 提取明确直连的域名")
     parser.add_argument("--restore", type=Path, default=None, help="从指定的 .bak 备份文件一键回滚 Profile 并重载")
     args = parser.parse_args(argv)
 
@@ -423,6 +707,7 @@ def main(argv: list[str] | None = None) -> int:
     orig_text = profile_path.read_text(encoding="utf-8", errors="replace")
     relay_addr: str | None = args.relay
     policy_domains: list[str] = []
+    cn_direct_keys: list[str] = []
     if relay_addr:
         if ":" not in relay_addr:
             print(f"[错误] --relay 参数须为 host:port 格式: {relay_addr}")
@@ -438,12 +723,23 @@ def main(argv: list[str] | None = None) -> int:
                 return 1
             print(f"[校验] 本地 DNS 中继 {relay_addr} 探活通过 ({ms:.1f} ms, {info})")
         policy_domains = extract_domain_proxy_servers(orig_text)
-        print(f"[信息] 已为 {len(policy_domains)} 个域名形式代理节点配置防死锁 nameserver-policy（已脱敏）")
+        if not args.no_cn_policy:
+            cn_direct_keys = build_cn_direct_policy_keys(
+                orig_text,
+                include_default_list=not args.no_cn_direct_list,
+                include_rule_domains=not args.no_cn_rule_domains,
+            )
+        print(
+            f"[信息] nameserver-policy：{len(policy_domains)} 个域名代理节点防死锁（已脱敏），"
+            f"{len(cn_direct_keys)} 个国内直连域名走 {CN_DIRECT_DNS}"
+            + ("" if args.no_cn_policy else "，另含 +.cn")
+        )
 
     dns_tun_block = build_dns_tun_block(
         relay_addr=relay_addr,
         direct_policy_domains=policy_domains,
         include_cn_policy=not args.no_cn_policy,
+        cn_direct_domains=cn_direct_keys,
     )
     patched_text = patch_profile_content(orig_text, dns_tun_block)
 
@@ -454,6 +750,7 @@ def main(argv: list[str] | None = None) -> int:
             relay_addr=relay_addr,
             direct_policy_domains=[f"<proxy-domain-{i+1}>" for i in range(len(policy_domains))],
             include_cn_policy=not args.no_cn_policy,
+            cn_direct_domains=cn_direct_keys,
         )
         print(preview_block.rstrip())
         print("-" * 60)

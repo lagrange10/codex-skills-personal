@@ -20,6 +20,7 @@ if SCRIPT_DIR not in sys.path:
 
 from fix_clash_dns_tun import (  # noqa: E402
     api_call,
+    build_cn_direct_policy_keys,
     build_dns_tun_block,
     extract_domain_proxy_servers,
     find_active_profile,
@@ -224,13 +225,17 @@ def ensure_rules(clash_dir: Path, profile: Path, exe: Path, claude_policy: str |
 
 
 def ensure_dns_config(clash_dir: Path, profile: Path, exe: Path, relay_addr: str = RELAY_ADDR) -> bool:
-    """确保 Profile 的 dns.nameserver 指向本地代理 DoH 中继且包含所有域名节点防死锁策略；有修改返回 True。"""
+    """确保 dns.nameserver 指向本地代理 DoH 中继，且 nameserver-policy 含域名节点防死锁与国内直连域名；有修改返回 True。
+
+    国内直连域名只按配置静态推导（内置基线 + 明确直连规则），不读运行态选择，保证重复运行幂等。
+    """
     text = profile.read_text(encoding="utf-8")
     policy_domains = extract_domain_proxy_servers(text)
     desired_block = build_dns_tun_block(
         relay_addr=relay_addr,
         direct_policy_domains=policy_domains,
         include_cn_policy=True,
+        cn_direct_domains=build_cn_direct_policy_keys(text),
     )
     new_text = patch_profile_content(text, desired_block)
     if new_text == text:
