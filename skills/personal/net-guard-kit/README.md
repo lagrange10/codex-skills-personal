@@ -191,6 +191,8 @@ python scripts\toggle_browser_lang.py --mobile       # 手机版 iOS/Android 浏
    因为 Clash TUN 虚拟网卡把自己设为 DNS（`198.18.0.2`），但如果配置文件里没配 `tun.dns-hijack` 或没启用 `dns.enable`，`198.18.0.2:53` 就会完全无响应；Windows 苦等 11 秒超时后回退去问运营商 DNS，从而拿到被污染的假 IP。启用 `dns-hijack` 与 `fake-ip` 后即可降至 1ms 左右。
 3. **工具包是否安全？会泄露代理信息吗？**
    所有脚本仅在本地运行，不上传任何配置。`fix_clash_dns_tun.py` 仅在内存中读取本地 API `secret` 用于触发热重载，**绝不打印任何密钥、节点服务器地址、密码或订阅链接**。
+4. **开了 TUN + 代理 DoH 中继后，国内网游或常用桌面程序卡顿/掉线怎么处理？**
+   仅靠 `RULE-SET` 或单条 `DIRECT` 容易出现“分流直连、却走海外 DoH 解析出跨区慢 IP”或游戏对 `198.18.x.x` Fake-IP 敏感的问题。建议在 `# net-guard-google-end` 之后按三层配齐：① 用 `PROCESS-NAME,<App>.exe,DIRECT` 兜底裸 IP/UDP，并用显式 `DOMAIN-SUFFIX,<domain>,DIRECT` 声明国内服域名（注意与国际服域名隔离）；② 在 `dns.nameserver-policy` 中将对应国内 `.com`/`.net` 域名指向 `'223.5.5.5'`；③ 对真实 IP 敏感的游戏/语音域名加入 `dns.fake-ip-filter`（`fix_clash_dns_tun.py` 与 `startup_dns_guard.py` 会自动保留非敏感自定义条目，并拦截海外敏感域名），热重载后**重启目标游戏/程序**验收。若全量 `DIRECT` 且 DNS 正确后实时 UDP 游戏仍掉线，再做关 TUN 对照实验并排查加速器 WFP 驱动、动态端口耗尽（`Tcpip 4231/4266`）或第一跳网关抖动。
 
 ## 六、登录后自动恢复 TUN DNS
 

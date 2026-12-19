@@ -256,6 +256,60 @@ rules:
             self.assertIn("'+.bilibili.com': '223.5.5.5'", written[0])
             self.assertIn("'+.hdslb.com': '223.5.5.5'", written[0])
 
+    def test_custom_fake_ip_filters_preserved_and_filtered_fail_closed(self) -> None:
+        import tempfile
+
+        profile_with_custom = """mixed-port: 7890
+dns:
+  enable: true
+  fake-ip-filter:
+    - '*.lan'
+    - '+.mihoyo.com'
+    - '+.yuanshen.com'
+    - '+.google.com'
+    - '+.claude.ai'
+    - '*'
+    - '+.com'
+  nameserver:
+    - '127.0.0.1:1054'
+proxies:
+  - {name: 'ip-node', type: ss, server: 198.51.100.7, port: 443}
+proxy-groups:
+  - {name: '🚀 节点选择', type: select, proxies: [ip-node]}
+rules:
+  - 'PROCESS-NAME,YuanShen.exe,DIRECT'
+  - 'DOMAIN-SUFFIX,mihoyo.com,DIRECT'
+  - 'DOMAIN-SUFFIX,yuanshen.com,DIRECT'
+  - 'MATCH,🚀 节点选择'
+"""
+        extracted = fix_clash_dns_tun.extract_custom_fake_ip_filters(profile_with_custom)
+        self.assertEqual(extracted, ["+.mihoyo.com", "+.yuanshen.com"])
+
+        for unsafe in (["+.google.com"], ["+.claude.ai"], ["*"], ["+.com"], ["+.checkmyip.com"]):
+            with self.assertRaises(ValueError):
+                fix_clash_dns_tun.build_dns_tun_block(
+                    "127.0.0.1:1054", [], True, [], extra_fake_ip_filters=unsafe
+                )
+
+        with tempfile.TemporaryDirectory() as td:
+            profile = Path(td) / "p.yml"
+            profile.write_text(profile_with_custom, encoding="utf-8")
+            written: list[str] = []
+
+            def fake_write(_clash_dir, prof, _exe, new_text):
+                written.append(new_text)
+                prof.write_text(new_text, encoding="utf-8")
+
+            with mock.patch.object(startup_dns_guard, "_write_validated_profile", side_effect=fake_write):
+                self.assertTrue(startup_dns_guard.ensure_dns_config(Path(td), profile, Path("clash.exe")))
+                self.assertFalse(startup_dns_guard.ensure_dns_config(Path(td), profile, Path("clash.exe")))
+            self.assertEqual(len(written), 1)
+            self.assertIn("- '+.mihoyo.com'", written[0])
+            self.assertIn("- '+.yuanshen.com'", written[0])
+            self.assertIn("'+.mihoyo.com': '223.5.5.5'", written[0])
+            self.assertNotIn("- '+.google.com'", written[0])
+            self.assertNotIn("- '+.claude.ai'", written[0])
+
     def test_audit_detects_missing_cn_policy_and_sensitive_hits(self) -> None:
         audit = net_check.audit_clash_profile_text(self.PROFILE)
         self.assertGreater(audit["missing_cn_direct_policy_count"], 0)

@@ -22,6 +22,7 @@ from fix_clash_dns_tun import (  # noqa: E402
     api_call,
     build_cn_direct_policy_keys,
     build_dns_tun_block,
+    extract_custom_fake_ip_filters,
     extract_domain_proxy_servers,
     find_active_profile,
     find_clash_executable,
@@ -231,11 +232,13 @@ def ensure_dns_config(clash_dir: Path, profile: Path, exe: Path, relay_addr: str
     """
     text = profile.read_text(encoding="utf-8")
     policy_domains = extract_domain_proxy_servers(text)
+    custom_fake_ip_filters = extract_custom_fake_ip_filters(text)
     desired_block = build_dns_tun_block(
         relay_addr=relay_addr,
         direct_policy_domains=policy_domains,
         include_cn_policy=True,
         cn_direct_domains=build_cn_direct_policy_keys(text),
+        extra_fake_ip_filters=custom_fake_ip_filters,
     )
     new_text = patch_profile_content(text, desired_block)
     if new_text == text:

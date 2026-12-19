@@ -33,6 +33,35 @@ if hasattr(sys.stdout, "reconfigure"):
 if hasattr(sys.stderr, "reconfigure"):
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
+DEFAULT_FAKE_IP_FILTERS: tuple[str, ...] = (
+    "*.lan",
+    "localhost.ptlogin2.qq.com",
+    "+.srv.nintendo.net",
+    "+.stun.playstation.net",
+    "stun.*.*.*",
+    "stun.*.*",
+    "time.*.com",
+    "time.*.gov",
+    "time.*.apple.com",
+    "time1.*.com",
+    "ntp.*.com",
+    "+.msftconnecttest.com",
+    "+.msftncsi.com",
+)
+
+
+def _format_fake_ip_filter_lines(extra_filters: list[str] | None = None) -> str:
+    items: list[str] = list(DEFAULT_FAKE_IP_FILTERS)
+    seen = {x.lower() for x in items}
+    for entry in extra_filters or []:
+        cleaned = entry.strip().strip("'\"")
+        if not cleaned or cleaned.lower() in seen:
+            continue
+        seen.add(cleaned.lower())
+        items.append(cleaned)
+    return "\n".join(f"    - '{item.replace(chr(39), chr(39) * 2)}'" for item in items)
+
+
 DEFAULT_DNS_TUN_BLOCK = """ipv6: false
 dns:
   enable: true
@@ -459,19 +488,107 @@ def extract_domain_proxy_servers(profile_text: str) -> list[str]:
     return sorted(domains)
 
 
+def _is_safe_custom_fake_ip_filter(entry: str) -> bool:
+    """校验用户自定义 fake-ip-filter 条目：拒绝宽泛通配与海外敏感域名（Fail-Closed）。"""
+    cleaned = entry.strip().strip("'\"").lower()
+    if not cleaned or any(ch.isspace() for ch in cleaned):
+        return False
+    if cleaned in {x.lower() for x in DEFAULT_FAKE_IP_FILTERS}:
+        return True
+    # 禁止直接放行整网或顶级域宽泛通配
+    if cleaned in ("*", "*.*", "+.*", "+.**", "**.**"):
+        return False
+    if cleaned.startswith((".", "*.")):
+        core = cleaned.lstrip("*.")
+    elif cleaned.startswith("+."):
+        core = cleaned[2:]
+    else:
+        core = cleaned
+    if not core or "*" in core or "+" in core or "." not in core:
+        return False
+    return _is_safe_cn_policy_key(core)
+
+
+def extract_custom_fake_ip_filters(profile_text: str) -> list[str]:
+    """提取原 Profile dns.fake-ip-filter 中的安全自定义条目（排除默认项、敏感域名与宽泛通配）。"""
+    defaults_lower = {x.lower() for x in DEFAULT_FAKE_IP_FILTERS}
+    custom: list[str] = []
+    seen: set[str] = set()
+    in_filter = False
+    filter_indent = -1
+    for section, line in _top_sections(profile_text):
+        if section != "dns":
+            in_filter = False
+            continue
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        indent = len(line) - len(line.lstrip(" "))
+        if not in_filter:
+            if stripped == "fake-ip-filter:":
+                in_filter = True
+                filter_indent = indent
+            continue
+        if stripped.startswith("-") and indent >= filter_indent:
+            val = _strip_yaml_scalar(stripped[1:])
+            low = val.lower()
+            if val and low not in defaults_lower and low not in seen and _is_safe_custom_fake_ip_filter(val):
+                seen.add(low)
+                custom.append(val)
+            continue
+        if indent <= filter_indent:
+            in_filter = False
+    return custom
+
+
 def build_dns_tun_block(
     relay_addr: str | None = None,
     direct_policy_domains: list[str] | None = None,
     include_cn_policy: bool = True,
     cn_direct_domains: list[str] | None = None,
+    extra_fake_ip_filters: list[str] | None = None,
 ) -> str:
     """构建 ipv6/dns/tun 区块；启用 --relay 时仅使用本地代理 DoH 中继作为默认上游。
 
     direct_policy_domains：域名形式代理节点（防死锁，豁免敏感名单）；
-    cn_direct_domains：国内直连域名 policy 键，任何一项未通过敏感/宽泛闸门即抛 ValueError 拒绝生成（Fail-Closed）。
+    cn_direct_domains：国内直连域名 policy 键，任何一项未通过敏感/宽泛闸门即抛 ValueError 拒绝生成（Fail-Closed）；
+    extra_fake_ip_filters：需保留的用户自定义 fake-ip-filter（如国内游戏/语音域名），同样受敏感/宽泛闸门约束。
     """
+    bad_filters = [f for f in (extra_fake_ip_filters or []) if not _is_safe_custom_fake_ip_filter(f)]
+    if bad_filters:
+        raise ValueError(f"拒绝写入 {len(bad_filters)} 个不安全的 fake-ip-filter 条目（敏感/宽泛/非法）")
+    filter_lines = _format_fake_ip_filter_lines(extra_fake_ip_filters)
+
     if not relay_addr:
-        return DEFAULT_DNS_TUN_BLOCK
+        if not extra_fake_ip_filters:
+            return DEFAULT_DNS_TUN_BLOCK
+        return f"""ipv6: false
+dns:
+  enable: true
+  listen: '127.0.0.1:1053'
+  ipv6: false
+  default-nameserver:
+    - 223.5.5.5
+    - 119.29.29.29
+  use-hosts: true
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.18.0.1/16
+  fake-ip-filter:
+{filter_lines}
+  nameserver:
+    - 'https://dns.alidns.com/dns-query'
+    - 'https://doh.pub/dns-query'
+    - '223.5.5.5'
+    - '119.29.29.29'
+tun:
+  enable: true
+  stack: gvisor
+  dns-hijack:
+    - '198.18.0.2:53'
+    - 'any:53'
+  auto-route: true
+  auto-detect-interface: true
+"""
 
     policy_entries: list[tuple[str, str]] = []
     seen_keys: set[str] = set()
@@ -514,19 +631,7 @@ dns:
   enhanced-mode: fake-ip
   fake-ip-range: 198.18.0.1/16
   fake-ip-filter:
-    - '*.lan'
-    - 'localhost.ptlogin2.qq.com'
-    - '+.srv.nintendo.net'
-    - '+.stun.playstation.net'
-    - 'stun.*.*.*'
-    - 'stun.*.*'
-    - 'time.*.com'
-    - 'time.*.gov'
-    - 'time.*.apple.com'
-    - 'time1.*.com'
-    - 'ntp.*.com'
-    - '+.msftconnecttest.com'
-    - '+.msftncsi.com'
+{filter_lines}
   nameserver:
     - '{escaped_relay}'
 {policy_block}tun:
@@ -735,11 +840,16 @@ def main(argv: list[str] | None = None) -> int:
             + ("" if args.no_cn_policy else "，另含 +.cn")
         )
 
+    custom_fake_ip_filters = extract_custom_fake_ip_filters(orig_text)
+    if custom_fake_ip_filters:
+        print(f"[信息] fake-ip-filter：保留 {len(custom_fake_ip_filters)} 个安全的自定义国内直连条目")
+
     dns_tun_block = build_dns_tun_block(
         relay_addr=relay_addr,
         direct_policy_domains=policy_domains,
         include_cn_policy=not args.no_cn_policy,
         cn_direct_domains=cn_direct_keys,
+        extra_fake_ip_filters=custom_fake_ip_filters,
     )
     patched_text = patch_profile_content(orig_text, dns_tun_block)
 
@@ -751,6 +861,7 @@ def main(argv: list[str] | None = None) -> int:
             direct_policy_domains=[f"<proxy-domain-{i+1}>" for i in range(len(policy_domains))],
             include_cn_policy=not args.no_cn_policy,
             cn_direct_domains=cn_direct_keys,
+            extra_fake_ip_filters=custom_fake_ip_filters,
         )
         print(preview_block.rstrip())
         print("-" * 60)

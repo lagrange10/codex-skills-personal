@@ -143,3 +143,20 @@ python scripts\startup_dns_guard.py --status
 - 若需要管理当前用户启动文件夹中的无窗口中继与登录守护快捷方式，可使用 `startup_dns_guard.py --install-startup`、`--uninstall-startup` 与 `--status`（同时显示计划任务、启动项快捷方式、`127.0.0.1:1054` 与 `198.18.0.2:53` 实时探活状态）。
 
 登录守护会在规则开头添加 `1.1.1.1/32`、`1.0.0.1/32`、`cloudflare-dns.com`、Claude/Anthropic 专属域名（自动绑定 `🤖 Claude` -> `🤖 OpenAI` -> `🚀 节点选择`，支持 `--claude-policy` 覆盖）、`DOMAIN-KEYWORD,google` 及 `scripts/google_domains.txt` 域名规则，同时自动将 `GEOIP,CN` 后置到所有域名规则之后并为 `IP-CIDR`/`IP-CIDR6` 补齐 `no-resolve`；先校验并备份，随后验证新连接并清理匹配的直连旧连接。故障修复时自动附带 `--relay 127.0.0.1:1054`，防止把上游覆盖回国内 DNS。清单 `scripts/google_domains.txt` 是 MetaCubeX meta-rules-dat 的 geosite/google 和 geosite/youtube 快照，更新于 2026-12-19，必须与脚本一起保存。纯 IP 连接无法通过域名规则识别，不可声称覆盖所有 Google/AI 流量。
+
+## TUN + 代理 DoH 模式下国内游戏与桌面程序直连（三层闭环与排障边界）
+
+启用 `--relay 127.0.0.1:1054` 防送中后，仅在 `rules` 里写 `RULE-SET` 或 `DIRECT` 往往不足以让国内网游或桌面程序正常直连（容易出现“分流命中 `DIRECT`，却仍走海外 DoH 解析出跨区慢 CDN IP”或游戏客户端排斥 `198.18.x.x` Fake-IP 的问题）。按以下三层闭环配置即可在不破坏海外防送中的前提下实现正常直连：
+
+1. **分流层（位于 `# net-guard-google-end` 之后、策略组与 `RULE-SET` 之前）**：
+   - 使用 `PROCESS-NAME,<App>.exe,DIRECT` 兜底裸 IP、UDP 长连接以及同时走 TUN 与本地混合端口的流量（例如国服游戏本体、启动器、微信/QQ 等）。
+   - 对国内 `.com`/`.net` 业务域名同时写显式 `DOMAIN-SUFFIX,<domain>,DIRECT`（注意国服与国际服域名隔离，避免误直连国际服或双服共用可执行文件）。显式规则还能让 `fix_clash_dns_tun.py` 自动识别并写入国内 `nameserver-policy`，弥补脚本不解析 `RULE-SET` 的盲区。
+2. **DNS 解析层（`dns.nameserver-policy` → `'223.5.5.5'`）**：
+   - 确保显式直连的国内 `.com`/`.net` 域名走国内 DNS，拿到本地最优节点 IP，避免经海外 DoH 解析出现 200~500ms 延迟与跨区回源。海外敏感域名（Google/Claude/OpenAI/Cloudflare 等）仍留给 `127.0.0.1:1054`。
+3. **Fake-IP 排除层（`dns.fake-ip-filter`）**：
+   - 对真实 IP 敏感的游戏、语音、UDP 会话、反作弊或登录校验域名加入 `dns.fake-ip-filter`，直接返回真实国内 IP。`fix_clash_dns_tun.py` 与 `startup_dns_guard.py` 会自动保留 Profile 中已有的非敏感自定义条目（仍受敏感域名与宽泛通配 Fail-Closed 拦截）。
+   - **热重载后务必重启目标游戏/程序**，释放重载前建立的旧 UDP 会话与旧 Fake-IP 缓存。
+
+**验收四项**：`@198.18.0.2:53` 与系统解析返回真实国内本地 IP（毫秒级）；Clash `/connections` 与日志确认进程和域名 `100%` 命中 `DIRECT`；目标程序重启后无新增超时断线；Google / Claude 仍返回 `198.18.x.x` Fake-IP 且出口地区未漂移。
+
+**底层排障边界**：在 Windows + Clash Premium TUN 模式下，命中 `DIRECT` 仍是经 `wintun (MTU 9000) -> 用户态协议栈 -> 物理网卡 (MTU 1500)` 的逻辑直连。若三层配齐并重启程序后日志已全 `DIRECT` 且 DNS 正确，实时 UDP 游戏仍频繁超时断线，应继续按序排查：① 彻底退出代理/停用 TUN 做 5 分钟对照实验；② 检查第三方加速器残留 WFP 内核驱动冲突；③ 排查 Windows 动态短端口耗尽（事件日志 `Tcpip 4231/4266`）与第一跳网关延迟抖动；④ 必要时迁移至 Mihomo / sing-box 或改用系统代理分流。
