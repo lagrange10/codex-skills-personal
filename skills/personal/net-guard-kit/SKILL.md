@@ -45,12 +45,15 @@ description: Windows 代理与 TUN 模式防“送中”网络环境体检、当
    - 仅通过本地 REST API 临时切换指定 Selector 策略组（默认跳过国内/香港/占位行），对比纯净度、伴随 IPv6 归属与 `claude.ai/cdn-cgi/trace`，无论成功或异常均在 `finally` 中恢复原选节点；不写入配置文件。
 8. `scripts/toggle_timezone.py`（时区切换与一键恢复，区分电脑版与手机版）：
    - **电脑版（Windows）**：`--status` 查看当前时区与备份；`--set <国家码|IANA|Windows时区ID>`（支持 `--dry-run` 预览，首次自动持久化备份至 `%LOCALAPPDATA%\net-guard-kit\timezone_backup.json`，连续切换保留最早原始备份）；`--restore` 一键恢复。优先直调 `tzutil /s`，权限不足走标准 UAC。
-   - **手机版（iOS / Android）**：`--mobile [ios|android|all]` 输出区分清晰的手动切换/恢复步骤（iOS 关闭/重开「自动设置」；Android 区分手动与可选 USB ADB 命令）。不静默改动系统时间，不影响 TOTP 动态验证码。
-9. `scripts/toggle_browser_lang.py`（浏览器 `Accept-Languages` 切换与一键恢复，区分电脑版与手机版）：
+   - **手机版（Android ADB）**：`--adb` 自动检测唯一在线 ADB 设备（多台可配 `--serial`），支持 `--status`、`--set <国家码|IANA>`（首次备份 `auto_time_zone` 与 `persist.sys.timezone` 至 `%LOCALAPPDATA%\net-guard-kit\android_timezone_backup.json`，按脱敏设备键隔离，写后强制回读校验）、`--restore` 与 `--dry-run`。
+   - **手机版（手动指南）**：`--mobile [ios|android|all]` 输出 iOS / Android 手动切换与恢复步骤。不静默改动系统时间，不影响 TOTP 动态验证码。
+9. `scripts/android_adb_check.py`（Android 手机 ADB 零依赖只读网络体检）：
+   - 无需在手机安装 Termux 或 Python，直接借由手机内置 `/system/bin/curl` 与只读系统命令检查 VPN/TUN 路由、IPv6 `unreachable` 防护与直连泄露实测、出口 IPv4 / Claude 边缘 / CF 边缘、4 项核心服务连通性、时区/语言/浏览器/私人 DNS 审计，并按需复用电脑端 `ip_purity.py` 评估手机出口 IPv4 与伴随 IPv6 纯净度（支持 `--serial`、`--skip-purity`、`--open-checkmyip`、`--json-out`，默认脱敏无线 ADB IP:端口与设备序列号）。
+10. `scripts/toggle_browser_lang.py`（浏览器 `Accept-Languages` 切换与一键恢复，区分电脑版与手机版）：
    - **电脑版（Edge / Chrome）**：`--status`、`--set <国家码|自定义列表>`（首次持久化备份原始语言至 `%LOCALAPPDATA%\net-guard-kit\browser_lang_backup.json`）、`--restore`、`--dry-run`；浏览器运行中默认拒绝覆写 `Preferences`（绝不强杀浏览器丢标签页）。
    - **手机版（iOS / Android）**：`--mobile` 输出 Safari / Chrome / Edge 网页语言切换与恢复步骤。
-10. `tests/test_net_guard_kit.py`（纯标准库离线单元测试）：
-   - 覆盖 `proxy_dns_relay`、`fix_clash_dns_tun`、`startup_dns_guard`、`scan_nodes`、`toggle_timezone`、`toggle_browser_lang`、`ip_purity` 与 `net_check` 核心解析、幂等性与脱敏回归验证。
+11. `tests/test_net_guard_kit.py`（纯标准库离线单元测试）：
+   - 覆盖 `proxy_dns_relay`、`fix_clash_dns_tun`、`startup_dns_guard`、`scan_nodes`、`toggle_timezone`（含 Android ADB 解析与备份隔离）、`android_adb_check`、`toggle_browser_lang`、`ip_purity` 与 `net_check` 核心解析、幂等性与脱敏回归验证。
 
 ## 标准执行流程
 
@@ -117,7 +120,16 @@ python scripts\startup_dns_guard.py --status
     python "<skill-dir>\scripts\toggle_timezone.py" --set JP
     python "<skill-dir>\scripts\toggle_timezone.py" --restore
     ```
-  - **手机版（iOS / Android）**：
+  - **手机版（Android ADB 一键检测与时区切换/恢复，无需安装 Termux）**：
+    ```powershell
+    python "<skill-dir>\scripts\android_adb_check.py"
+    python "<skill-dir>\scripts\android_adb_check.py" --skip-purity --open-checkmyip
+    python "<skill-dir>\scripts\toggle_timezone.py" --adb --status
+    python "<skill-dir>\scripts\toggle_timezone.py" --adb --set JP --dry-run
+    python "<skill-dir>\scripts\toggle_timezone.py" --adb --set JP
+    python "<skill-dir>\scripts\toggle_timezone.py" --adb --restore
+    ```
+  - **手机版（iOS / Android 手动指南）**：
     ```powershell
     python "<skill-dir>\scripts\toggle_timezone.py" --mobile
     ```

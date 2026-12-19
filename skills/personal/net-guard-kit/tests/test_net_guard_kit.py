@@ -20,6 +20,7 @@ import scan_nodes  # noqa: E402
 import startup_dns_guard  # noqa: E402
 import toggle_browser_lang  # noqa: E402
 import toggle_timezone  # noqa: E402
+import android_adb_check  # noqa: E402
 
 
 class _FakeSocket:
@@ -287,6 +288,98 @@ class TestNetCheck(unittest.TestCase):
         self.assertFalse(res_bad["consistent"])
         res_ok = net_check.check_timezone_consistency(9.0, "JP")
         self.assertTrue(res_ok["consistent"])
+
+
+class TestAndroidAdbSupport(unittest.TestCase):
+    def test_parse_adb_devices_only_online(self) -> None:
+        sample = (
+            "List of devices attached\n"
+            "203.0.113.10:55555\tdevice product:demo model:DEMO_PHONE device:demo_dev transport_id:2\n"
+            "ABCD1234\tunauthorized\n"
+            "EFGH5678\toffline\n"
+        )
+        devices = android_adb_check.parse_adb_devices(sample)
+        self.assertEqual(len(devices), 1)
+        self.assertEqual(devices[0]["model"], "DEMO_PHONE")
+        self.assertEqual(devices[0]["serial"], "203.0.113.10:55555")
+
+    def test_mask_serial_and_backup_key_redact_ip(self) -> None:
+        masked = android_adb_check.mask_serial("203.0.113.10:55555")
+        self.assertEqual(masked, "203.0.x.x:55555")
+        self.assertNotIn("113.10", masked)
+        key = android_adb_check.device_backup_key("203.0.113.10:55555", "HW-DEMO-SERIAL")
+        self.assertEqual(len(key), 12)
+        self.assertNotIn("HW-DEMO-SERIAL", key)
+        self.assertNotIn("203.0.113.10", key)
+
+    def test_parse_vpn_connectivity_and_routes(self) -> None:
+        conn_sample = (
+            "NetworkAgentInfo{network{448} ni{VPN CONNECTED extra: VPN:com.v2ray.ang} "
+            "LinkProperties{InterfaceName: tun0 DnsAddresses: [ /1.1.1.1, /1.0.0.1 ] } "
+            "Score(Policies : VALIDATED)}\n"
+        )
+        vpn = android_adb_check.parse_vpn_connectivity(conn_sample)
+        self.assertTrue(vpn["vpn_active"])
+        self.assertEqual(vpn["interface"], "tun0")
+        self.assertEqual(vpn["dns_addresses"], ["1.1.1.1", "1.0.0.1"])
+        self.assertTrue(vpn["validated"])
+
+        v4_rt = "0.0.0.0/5 dev tun0 table 1044 proto static scope link\n"
+        v6_rt = (
+            "default via fe80::1 dev wlan0 table 1026 proto ra\n"
+            "unreachable default dev lo table 1044 proto static\n"
+        )
+        rt = android_adb_check.analyze_android_routes(v4_rt, v6_rt)
+        self.assertTrue(rt["tun_v4_active"])
+        self.assertTrue(rt["tun_v6_unreachable_guard"])
+        self.assertEqual(rt["physical_v6_default_ifaces"], ["wlan0"])
+
+    def test_classify_packages_and_timezone_match(self) -> None:
+        pm = (
+            "package:com.android.modulemetadata\n"
+            "package:com.v2ray.ang\n"
+            "package:com.UCMobile\n"
+            "package:com.hihonor.baidu.browser\n"
+        )
+        cls = android_adb_check.classify_installed_packages(pm)
+        self.assertEqual(cls["proxy_apps"], ["com.v2ray.ang"])
+        self.assertEqual(cls["intl_browsers"], [])
+        self.assertEqual(cls["cn_browsers"], ["com.UCMobile", "com.hihonor.baidu.browser"])
+        self.assertFalse(cls["has_termux"])
+
+        self.assertFalse(android_adb_check.check_android_timezone_match("Asia/Shanghai", "JP")["consistent"])
+        self.assertTrue(android_adb_check.check_android_timezone_match("Asia/Tokyo", "JP")["consistent"])
+        self.assertTrue(android_adb_check.check_android_timezone_match("America/New_York", "US")["consistent"])
+
+    def test_parse_curl_probe_and_cf_trace(self) -> None:
+        code, elapsed, rip = android_adb_check.parse_curl_probe_output("405 0.973s 198.51.100.2")
+        self.assertEqual((code, elapsed, rip), (405, 0.973, "198.51.100.2"))
+        trace = android_adb_check.parse_cf_trace("ip=198.51.100.3\nloc=JP\ncolo=NRT\n")
+        self.assertEqual(trace["loc"], "JP")
+        self.assertEqual(trace["colo"], "NRT")
+
+    def test_android_timezone_resolve_and_backup_preserves_original(self) -> None:
+        import json
+        import tempfile
+
+        self.assertEqual(toggle_timezone.resolve_android_iana_timezone("JP"), "Asia/Tokyo")
+        self.assertEqual(toggle_timezone.resolve_android_iana_timezone("asia/singapore"), "Asia/Singapore")
+        self.assertEqual(toggle_timezone.resolve_android_iana_timezone("Europe/Madrid"), "Europe/Madrid")
+        with self.assertRaises(ValueError):
+            toggle_timezone.resolve_android_iana_timezone("BAD TZ;rm -rf /")
+
+        with tempfile.TemporaryDirectory() as td:
+            bak = Path(td) / "android_tz_bak.json"
+            toggle_timezone.save_android_backup(bak, "abc123def456", "DEMO Phone", "1", "Asia/Shanghai", "Asia/Tokyo")
+            toggle_timezone.save_android_backup(bak, "abc123def456", "DEMO Phone", "0", "Asia/Tokyo", "America/Los_Angeles")
+            data = json.loads(bak.read_text(encoding="utf-8"))
+            entry = data["devices"]["abc123def456"]
+            self.assertEqual(entry["original_auto_tz"], "1")
+            self.assertEqual(entry["original_tz_id"], "Asia/Shanghai")
+            self.assertEqual(entry["last_target_tz_id"], "America/Los_Angeles")
+            toggle_timezone.mark_android_backup_restored(bak, "abc123def456")
+            data2 = json.loads(bak.read_text(encoding="utf-8"))
+            self.assertIn("restored_at", data2["devices"]["abc123def456"])
 
 
 if __name__ == "__main__":

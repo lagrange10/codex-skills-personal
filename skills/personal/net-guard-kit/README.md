@@ -24,7 +24,8 @@
 | `toggle_nic_ipv6.py` | **物理网卡 IPv6 开关脚本**：自动识别以太网 / WLAN 物理网卡（跳过虚拟网卡），支持一键查看、关闭或恢复 IPv6，堵死 IPv6 绕过 TUN 暴露国内运营商真实 IP 的漏洞 | 是（需 UAC 管理员确认，支持一键恢复） |
 | `net_diff.py` | **改前 / 改后报告对比工具**：对比两次 `net_check.py --json-out` 导出的 JSON 报告，直观展示每一项状态变化与整改结果 | 否（纯只读） |
 | `scan_nodes.py` | **按需节点横向扫描脚本**：临时切换策略组比较候选节点纯净度、伴随 IPv6 归属与 Claude 边缘延迟，`finally` 自动恢复原选节点 | 否（仅临时切组并恢复） |
-| `toggle_timezone.py` | **时区切换与一键恢复（区分电脑版与手机版）**：电脑版 Windows 支持 `--status` / `--set`（自动持久化备份原始时区，支持 `--dry-run`、国家码/IANA/Windows ID）与 `--restore`；手机版通过 `--mobile` 输出 iOS / Android 手动与可选 ADB 指南 | 电脑版 `--set`/`--restore` 修改时区（带备份可恢复） |
+| `toggle_timezone.py` | **时区切换与一键恢复（区分电脑版与手机版）**：电脑版 Windows 支持 `--status` / `--set` / `--restore`；Android ADB 支持 `--adb`（备份 `auto_time_zone` 与时区并回读校验，支持 `--dry-run` / `--restore`）；`--mobile` 输出 iOS / Android 手动指南 | 电脑版或 `--adb` 的 `--set`/`--restore` 修改时区（带备份可恢复） |
+| `android_adb_check.py` | **Android 手机 ADB 零依赖只读体检**：无需安装 Termux/Python，检测 VPN/TUN、IPv6 防直连泄露、出口与 Claude 边缘、核心服务连通性、时区/语言/浏览器/私人 DNS，并复用 `ip_purity.py` 评估手机出口纯净度 | 否（纯只读；仅 `--open-checkmyip` 会拉起浏览器） |
 | `toggle_browser_lang.py` | **浏览器 `Accept-Languages` 切换与一键恢复（区分电脑版与手机版）**：电脑版支持 Edge/Chrome（运行中保护不强杀浏览器，带备份与 `--restore`）；手机版 `--mobile` 输出步骤 | 电脑版 `--set`/`--restore` 修改浏览器语言 |
 | `tests/test_net_guard_kit.py` | **离线单元测试套件**：纯标准库 `unittest`，验证 DNS 中继解析、防死锁配置幂等、规则优化、节点扫描过滤排序、时区/浏览器语言备份恢复、IPv6/RDAP/SPFBL 判定及脱敏约束 | 否（离线只读） |
 | `README.md` | 本使用说明书 | — |
@@ -150,7 +151,18 @@ python scripts\toggle_timezone.py --set JP             # 支持国家码(JP/SG/U
 python scripts\toggle_timezone.py --restore            # 一键恢复原始时区（默认备份在 %LOCALAPPDATA%\net-guard-kit\timezone_backup.json）
 ```
 
-**手机版（iOS / Android）**：
+**手机版（Android ADB，无需在手机安装 Termux/Python）**：
+```powershell
+python scripts\android_adb_check.py                      # 6 模块只读体检 + 调用 ip_purity.py 评分
+python scripts\android_adb_check.py --skip-purity        # 快速体检（跳过 IP 纯净度查询）
+python scripts\android_adb_check.py --open-checkmyip     # 体检后在手机浏览器打开 checkmyip.com
+python scripts\toggle_timezone.py --adb --status         # 查看手机时区与备份
+python scripts\toggle_timezone.py --adb --set JP --dry-run
+python scripts\toggle_timezone.py --adb --set JP         # 写入前备份至 android_timezone_backup.json 并回读校验
+python scripts\toggle_timezone.py --adb --restore        # 一键恢复原始时区设置
+```
+
+**手机版（iOS / Android 手动指南）**：
 ```powershell
 python scripts\toggle_timezone.py --mobile             # 同时查看 iOS 与 Android
 python scripts\toggle_timezone.py --mobile ios         # 仅 iOS：设置 → 通用 → 日期与时间 → 关闭/重开「自动设置」
