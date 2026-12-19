@@ -60,7 +60,14 @@ DNSBL_PROVIDERS: tuple[str, ...] = (
     "dnsbl.dronebl.org",
     "all.s5h.net",
     "psbl.surriel.com",
+    "dnsbl.spfbl.net",
 )
+
+# 严风控 AI 服务（如 Claude/Anthropic）常见不支持地区，用于底层注册/abuse 归属提示
+RESTRICTED_OWNER_REGIONS: set[str] = {"CN", "HK", "MO"}
+
+# 常见租用/转租 IP 段名称关键词
+RENTED_BLOCK_KEYWORDS: tuple[str, ...] = ("rent", "lease", "leased", "rental")
 
 # 常见国家/地区码 -> 预期所属 RIR 映射（用于辅助识别跨区广播/租用 IP）
 COUNTRY_TO_EXPECTED_RIR: dict[str, str] = {
@@ -157,6 +164,12 @@ class PurityReport:
     summary: str = ""
     recommendations: list[str] = field(default_factory=list)
     ipv6_hint: str = ""
+    abuse_country: str = ""
+    rdap_registrant_hint: str = ""
+    is_rented_block: bool = False
+    owner_region_restricted: bool = False
+    dynamic_ip_lists: list[str] = field(default_factory=list)
+    ipv6_report: dict[str, Any] = field(default_factory=dict)
     error: str = ""
 
 
@@ -232,6 +245,17 @@ def _is_public_ipv4(ip_str: str) -> str | None:
     except ValueError:
         pass
     return None
+
+
+def _validate_public_ip(ip_str: str) -> tuple[str | None, int | None]:
+    """校验合法公网 IPv4/IPv6，返回 (规范化字符串, 版本号 4/6) 或 (None, None)。"""
+    try:
+        addr = ipaddress.ip_address(ip_str.strip())
+        if addr.is_global:
+            return str(addr), addr.version
+    except ValueError:
+        pass
+    return None, None
 
 
 def detect_local_proxy_url(proxy_port_override: int | None = None) -> tuple[str | None, int, bool]:
@@ -315,6 +339,11 @@ def _fetch_ipinfo_widget(ip: str, proxy_url: str | None, timeout: float) -> dict
         asn_info = data.get("asn") if isinstance(data.get("asn"), dict) else {}
         comp_info = data.get("company") if isinstance(data.get("company"), dict) else {}
         priv_info = data.get("privacy") if isinstance(data.get("privacy"), dict) else {}
+        abuse_info = data.get("abuse") if isinstance(data.get("abuse"), dict) else {}
+        # 仅保留 abuse 国家码（两位 ISO），绝不记录邮箱、电话或街道地址等 PII。
+        abuse_cc = str(abuse_info.get("country") or "").upper()
+        if not re.fullmatch(r"[A-Z]{2}", abuse_cc):
+            abuse_cc = ""
         return {
             "ok": True,
             "ms": round(resp.elapsed_ms, 1),
@@ -330,6 +359,7 @@ def _fetch_ipinfo_widget(ip: str, proxy_url: str | None, timeout: float) -> dict
             "company_name": str(comp_info.get("name") or ""),
             "company_domain": str(comp_info.get("domain") or ""),
             "company_type": str(comp_info.get("type") or "").lower(),
+            "abuse_country": abuse_cc,
             "privacy": {
                 "vpn": bool(priv_info.get("vpn")),
                 "proxy": bool(priv_info.get("proxy")),
@@ -441,9 +471,39 @@ def _fetch_ip2location(ip: str, proxy_url: str | None, timeout: float) -> dict[s
         return {"ok": False, "error": str(exc), "ms": round(resp.elapsed_ms, 1)}
 
 
+def _extract_rdap_registrant_hint(data: dict[str, Any]) -> tuple[str, str]:
+    """从 RDAP entities 提取注册维护者 handle 与可能隐含的国家码（不提取邮箱/电话/地址等 PII）。"""
+    handles: list[str] = []
+    implied_cc = ""
+    entities = data.get("entities")
+    if not isinstance(entities, list):
+        return "", ""
+    for ent in entities:
+        if not isinstance(ent, dict):
+            continue
+        roles = [str(r).lower() for r in (ent.get("roles") or [])]
+        handle = str(ent.get("handle") or "").strip()
+        if handle and ("registrant" in roles or "administrative" in roles or "technical" in roles):
+            handles.append(handle)
+        if not implied_cc and handle:
+            m = re.match(r"^lir-([a-z]{2})-", handle, re.IGNORECASE)
+            if m:
+                implied_cc = m.group(1).upper()
+    return ", ".join(dict.fromkeys(handles[:2])), implied_cc
+
+
 def _fetch_rdap(ip: str, proxy_url: str | None, timeout: float) -> dict[str, Any]:
     url = f"https://rdap.org/ip/{ip}"
-    resp = _http_get(url, proxy_url=proxy_url, headers={"Accept": "application/rdap+json,application/json"}, timeout=timeout)
+    resp = _HttpResp(ok=False, status=None, elapsed_ms=0.0, error="未请求")
+    for attempt in range(2):
+        resp = _http_get(
+            url,
+            proxy_url=proxy_url,
+            headers={"Accept": "application/rdap+json,application/json"},
+            timeout=max(timeout, 10.0) if attempt == 0 else timeout,
+        )
+        if resp.ok and resp.body:
+            break
     if not resp.ok or not resp.body:
         return {"ok": False, "error": resp.error or f"HTTP {resp.status}", "ms": round(resp.elapsed_ms, 1)}
     try:
@@ -454,15 +514,23 @@ def _fetch_rdap(ip: str, proxy_url: str | None, timeout: float) -> dict[str, Any
             if kw in host:
                 rir = name
                 break
+        reg_hint, implied_cc = _extract_rdap_registrant_hint(data)
+        net_name = str(data.get("name") or "")
+        net_type = str(data.get("type") or "")
+        name_low = f"{net_name} {net_type}".lower()
+        is_rented = any(kw in name_low for kw in RENTED_BLOCK_KEYWORDS)
         return {
             "ok": True,
             "ms": round(resp.elapsed_ms, 1),
             "rir": rir,
             "final_host": host,
             "country": str(data.get("country") or "").upper(),
-            "name": str(data.get("name") or ""),
-            "type": str(data.get("type") or ""),
+            "name": net_name,
+            "type": net_type,
             "handle": str(data.get("handle") or ""),
+            "registrant_hint": reg_hint,
+            "implied_country": implied_cc,
+            "is_rented_block": is_rented,
         }
     except Exception as exc:
         return {"ok": False, "error": str(exc), "ms": round(resp.elapsed_ms, 1)}
@@ -496,9 +564,12 @@ def _check_single_dnsbl(rev_ip: str, provider: str, proxy_url: str | None, timeo
         for a in (data.get("Answer") or [])
         if a.get("type") == 1 and a.get("data")
     ]
-    # 严格防误报：仅 127.* 且非 127.255.255.*（公共 DNS 拒答码）才判为命中黑名单
+    # 严格防误报：仅 127.* 且非 127.255.255.*（公共 DNS 拒答码）才判为命中
     valid_hits = [ip for ip in answers if ip.startswith("127.") and not ip.startswith("127.255.255.")]
     if status_code == 0 and valid_hits:
+        # dnsbl.spfbl.net 的 127.0.0.4 表示动态/共享 IP 标记，与恶性滥用黑名单区分处理
+        if provider == "dnsbl.spfbl.net" and valid_hits == ["127.0.0.4"]:
+            return provider, {"state": "DYNAMIC", "answers": valid_hits, "ms": res.get("ms", 0.0)}
         return provider, {"state": "LISTED", "answers": valid_hits, "ms": res.get("ms", 0.0)}
     if status_code in (0, 3):
         return provider, {"state": "CLEAN", "answers": answers, "ms": res.get("ms", 0.0)}
@@ -571,12 +642,13 @@ def _judge_native_vs_broadcast(
     company_type: str,
     asn_type: str,
 ) -> tuple[str, str]:
-    """根据 RDAP 注册机构与国家码判定原生 IP vs 跨区广播/租用 IP。"""
+    """根据 RDAP 注册机构、国家码与网段名称判定原生 IP vs 跨区广播/租用 IP。"""
     if not rdap.get("ok"):
         return "未知", "RDAP 查询失败，无法判定注册归属"
 
     rir = rdap.get("rir", "UNKNOWN")
     rdap_cc = rdap.get("country", "")
+    is_rented = bool(rdap.get("is_rented_block"))
     expected_rir = COUNTRY_TO_EXPECTED_RIR.get(country, "")
 
     reasons: list[str] = []
@@ -592,12 +664,57 @@ def _judge_native_vs_broadcast(
         reasons.append(f"RDAP 注册国家为 {rdap_cc}，与实际出口定位 {country} 不一致")
 
     if is_broadcast:
+        if is_rented:
+            reasons.append(f"网段名 {rdap.get('name', '-')} 含租用特征")
         return "跨区广播/租用 IP", "；".join(reasons)
 
-    if asn_type == "hosting" and company_type == "isp":
-        return "原生定位（ISP 租用段）", f"RIR ({rir}) 与注册国家 ({rdap_cc or country or '-'}) 一致，但属机房租用 ISP 地址段"
+    if is_rented or (asn_type == "hosting" and company_type == "isp"):
+        detail = f"网段名 {rdap.get('name', '-')} 含租用特征" if is_rented else "属机房租用 ISP 地址段"
+        return "原生定位（租用段）", f"RIR ({rir}) 与注册国家 ({rdap_cc or country or '-'}) 一致，但{detail}"
 
     return "原生 IP", f"RIR ({rir}) 与定位国家 ({country or rdap_cc or '-'}) 一致"
+
+
+def _evaluate_ipv6_companion(ipv6_ip: str, proxy_url: str | None, timeout: float) -> dict[str, Any]:
+    """并发补充核查伴随出口 IPv6 的机房属性、risk 分与底层 abuse/注册地（Claude 等站点常优先走 IPv6）。"""
+    clean_ip, ver = _validate_public_ip(ipv6_ip)
+    if not clean_ip or ver != 6:
+        return {}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=3) as ex:
+        f_info = ex.submit(_fetch_ipinfo_widget, clean_ip, proxy_url, timeout)
+        f_pc = ex.submit(_fetch_proxycheck, clean_ip, proxy_url, timeout)
+        f_rdap = ex.submit(_fetch_rdap, clean_ip, proxy_url, timeout)
+        info = f_info.result()
+        pc = f_pc.result()
+        rdap = f_rdap.result()
+
+    priv = info.get("privacy") if info.get("ok") else {}
+    abuse_cc = str(info.get("abuse_country") or "") if info.get("ok") else ""
+    reg_hint = str(rdap.get("registrant_hint") or "") if rdap.get("ok") else ""
+    implied_cc = str(rdap.get("implied_country") or "") if rdap.get("ok") else ""
+    country = str(info.get("country") or pc.get("country") or "")
+    is_hosting = bool(
+        priv.get("hosting")
+        or (info.get("asn_type") == "hosting")
+        or (pc.get("ok") and "hosting" in str(pc.get("type") or "").lower())
+    )
+    owner_restricted = any(
+        cc in RESTRICTED_OWNER_REGIONS for cc in (abuse_cc, implied_cc) if cc
+    )
+    return {
+        "ip": clean_ip,
+        "country": country,
+        "asn": str(info.get("asn") or pc.get("asn") or ""),
+        "hosting": is_hosting,
+        "proxy": bool(priv.get("vpn") or priv.get("proxy") or (pc.get("ok") and pc.get("proxy"))),
+        "risk": pc.get("risk") if pc.get("ok") else None,
+        "rir": rdap.get("rir", "") if rdap.get("ok") else "",
+        "rdap_country": rdap.get("country", "") if rdap.get("ok") else "",
+        "rdap_name": rdap.get("name", "") if rdap.get("ok") else "",
+        "abuse_country": abuse_cc,
+        "rdap_registrant_hint": reg_hint,
+        "owner_region_restricted": owner_restricted,
+    }
 
 
 def evaluate_ip_purity(
@@ -616,8 +733,8 @@ def evaluate_ip_purity(
     if is_current_egress is None:
         is_current_egress = target_ip is None
     if target_ip is not None:
-        clean_ip = _is_public_ipv4(target_ip)
-        if not clean_ip:
+        clean_ip, ip_ver = _validate_public_ip(target_ip)
+        if not clean_ip or ip_ver is None:
             return PurityReport(
                 ok=False,
                 target_ip=str(target_ip),
@@ -638,8 +755,8 @@ def evaluate_ip_purity(
                 rdap_country="",
                 rdap_name="",
                 ptr_record="",
-                summary=f"无效或非公网 IPv4 地址: {target_ip}",
-                error=f"Invalid public IPv4: {target_ip}",
+                summary=f"无效或非公网 IP 地址: {target_ip}",
+                error=f"Invalid public IP: {target_ip}",
             )
         ip = clean_ip
     else:
@@ -670,11 +787,12 @@ def evaluate_ip_purity(
                 error=err,
             )
         ip = resolved_ip
+        ip_ver = 4
 
     if logger:
-        logger.debug("开始评估目标 IPv4=%s (当前出口=%s, proxy=%s)", ip, is_current_egress, proxy_url or "直连/TUN")
+        logger.debug("开始评估目标 IPv%d=%s (当前出口=%s, proxy=%s)", ip_ver, ip, is_current_egress, proxy_url or "直连/TUN")
 
-    rev_ip = ".".join(reversed(ip.split(".")))
+    rev_ip = ".".join(reversed(ip.split("."))) if ip_ver == 4 else ""
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as ex:
         f_ipinfo = ex.submit(_fetch_ipinfo_widget, ip, proxy_url, timeout)
@@ -682,13 +800,22 @@ def evaluate_ip_purity(
         f_ipapi = ex.submit(_fetch_ip_api, ip, proxy_url, timeout)
         f_ip2loc = ex.submit(_fetch_ip2location, ip, proxy_url, timeout)
         f_rdap = ex.submit(_fetch_rdap, ip, proxy_url, timeout)
-        f_dnsbl = {
-            bl: ex.submit(_check_single_dnsbl, rev_ip, bl, proxy_url, timeout)
-            for bl in DNSBL_PROVIDERS
-        }
+        f_dnsbl = (
+            {
+                bl: ex.submit(_check_single_dnsbl, rev_ip, bl, proxy_url, timeout)
+                for bl in DNSBL_PROVIDERS
+            }
+            if ip_ver == 4
+            else {}
+        )
         f_google = (
             ex.submit(_probe_google_search_risk, proxy_url, timeout)
             if (is_current_egress and check_google_risk)
+            else None
+        )
+        f_v6 = (
+            ex.submit(_evaluate_ipv6_companion, ipv6_hint, proxy_url, timeout)
+            if (ip_ver == 4 and ipv6_hint and ipv6_hint != ip)
             else None
         )
 
@@ -711,10 +838,11 @@ def evaluate_ip_purity(
                 "blocked": False,
                 "reason": "指定 --ip 离线查询模式或按参数跳过",
             }
+        ipv6_report = f_v6.result() if f_v6 is not None else {}
 
-    # PTR 反向解析：优先复用 ip-api，缺失时再用 DoH 补查
+    # PTR 反向解析：优先复用 ip-api，缺失时再用 DoH 补查（仅 IPv4）
     ptr_record = ipapi.get("reverse", "") if ipapi.get("ok") else ""
-    if not ptr_record:
+    if not ptr_record and ip_ver == 4:
         ptr_record = _fetch_ptr_via_doh(rev_ip, proxy_url, timeout)
 
     # 统计核心信誉源成功数（ipinfo / proxycheck / ip-api / ip2location）
@@ -835,8 +963,17 @@ def evaluate_ip_purity(
     native_status, native_reason = _judge_native_vs_broadcast(country, rdap, company_type, asn_type)
 
     dnsbl_listed = [bl for bl, st in dnsbl_details.items() if st.get("state") == "LISTED"]
+    dynamic_ip_lists = [bl for bl, st in dnsbl_details.items() if st.get("state") == "DYNAMIC"]
     dnsbl_clean_count = sum(1 for st in dnsbl_details.values() if st.get("state") == "CLEAN")
     dnsbl_error_count = sum(1 for st in dnsbl_details.values() if st.get("state") == "ERR")
+
+    abuse_country = str(ipinfo.get("abuse_country") or "") if ipinfo.get("ok") else ""
+    rdap_registrant_hint = str(rdap.get("registrant_hint") or "") if rdap.get("ok") else ""
+    rdap_implied_cc = str(rdap.get("implied_country") or "") if rdap.get("ok") else ""
+    is_rented_block = bool(rdap.get("is_rented_block")) if rdap.get("ok") else False
+    owner_region_restricted = any(
+        cc in RESTRICTED_OWNER_REGIONS for cc in (abuse_country, rdap_implied_cc) if cc
+    ) or bool(ipv6_report.get("owner_region_restricted"))
 
     proxycheck_risk = proxycheck.get("risk") if proxycheck.get("ok") else None
     subnet_devices = proxycheck.get("subnet_devices") if proxycheck.get("ok") else None
@@ -869,6 +1006,16 @@ def evaluate_ip_purity(
 
     if native_status == "跨区广播/租用 IP":
         deductions.append(DeductionItem(f"跨区广播/租用 IP ({native_reason})", -10))
+    elif owner_region_restricted and country not in RESTRICTED_OWNER_REGIONS:
+        src_hint = []
+        if abuse_country in RESTRICTED_OWNER_REGIONS:
+            src_hint.append(f"主出口 abuse={abuse_country}")
+        if rdap_implied_cc in RESTRICTED_OWNER_REGIONS:
+            src_hint.append(f"主出口 RDAP 维护={rdap_implied_cc}")
+        if ipv6_report.get("owner_region_restricted"):
+            v6_cc = ipv6_report.get("abuse_country") or "受限区"
+            src_hint.append(f"伴随 IPv6 归属={v6_cc}")
+        deductions.append(DeductionItem(f"底层注册/维护主体含受限地区 ({', '.join(src_hint)})", -5))
 
     if not country_consistent:
         votes_str = ", ".join(f"{k}={v}" for k, v in sorted(country_votes.items()))
@@ -877,6 +1024,8 @@ def evaluate_ip_purity(
     if dnsbl_listed:
         bl_pts = -min(45, 15 * len(dnsbl_listed))
         deductions.append(DeductionItem(f"命中 {len(dnsbl_listed)} 个 DNSBL 黑名单 ({', '.join(dnsbl_listed)})", bl_pts))
+    if dynamic_ip_lists:
+        deductions.append(DeductionItem(f"被标记为动态/共享 IP ({', '.join(dynamic_ip_lists)})", -5))
 
     if google_risk.get("checked") and google_risk.get("blocked"):
         deductions.append(DeductionItem("Google 搜索触发验证码/429 风控拦截", -25))
@@ -911,14 +1060,19 @@ def evaluate_ip_purity(
         recs.append("当前出口访问 Google 搜索已触发验证码/429 拦截，说明同出口近期请求过载或风控较重，建议切换节点。")
     if not country_consistent:
         recs.append("多源地理库或 Google/Cloudflare 地区判定不一致（典型如跨区广播刚迁移尚未同步），若遇流媒体或 AI 服务地区受限请换原生段节点。")
+    if owner_region_restricted and country not in RESTRICTED_OWNER_REGIONS:
+        recs.append("当前节点主定位为支持地区，但底层 abuse/RDAP 注册维护归属包含受限地区（CN/HK/MO），部分严风控 AI 服务（如 Claude）可能结合底层归属触发额外验证。")
+    if subnet_devices is not None and 10 <= subnet_devices < 50:
+        recs.append(f"同 /24 网段存在 {subnet_devices} 台活跃共享设备，高风控账号（如 Claude/Google）有连坐验证风险。")
     if is_hosting and score >= 70 and not hard_warn:
         # 机房但干净时不必强制警告，仅给出客观提示放在报告中即可
         pass
 
+    bl_total_txt = f"{len(dnsbl_listed)}/{len(DNSBL_PROVIDERS)}" if ip_ver == 4 else "跳过(IPv6)"
     summary = (
         f"IP={ip} ({country or '未知'} {city}) | 评分 {score}/100 [{grade}] | "
         f"{ip_type} | {native_status} | "
-        f"黑名单 {len(dnsbl_listed)}/{len(DNSBL_PROVIDERS)} | "
+        f"黑名单 {bl_total_txt} | "
         f"Google风控={'拦截' if google_risk.get('blocked') else ('正常' if google_risk.get('checked') else '跳过')}"
     )
 
@@ -973,6 +1127,12 @@ def evaluate_ip_purity(
         summary=summary,
         recommendations=recs,
         ipv6_hint=ipv6_hint,
+        abuse_country=abuse_country,
+        rdap_registrant_hint=rdap_registrant_hint,
+        is_rented_block=is_rented_block,
+        owner_region_restricted=owner_region_restricted,
+        dynamic_ip_lists=dynamic_ip_lists,
+        ipv6_report=ipv6_report,
     )
 
 
@@ -985,24 +1145,44 @@ def format_purity_lines(report: PurityReport, verbose: bool = False) -> list[str
         return lines
 
     loc = f"{report.country or '未知'} {report.city}".strip()
-    lines.append(f"  目标公网 IPv4   : {report.target_ip} ({loc})")
+    target_ver = 6 if ":" in report.target_ip else 4
+    lines.append(f"  目标公网 IPv{target_ver}   : {report.target_ip} ({loc})")
     if report.ipv6_hint:
-        lines.append(f"  伴随出口 IPv6   : {report.ipv6_hint}")
+        v6r = report.ipv6_report or {}
+        if v6r:
+            v6_extra = (
+                f" | 地区={v6r.get('country') or '-'} | Hosting={v6r.get('hosting')} "
+                f"| risk={v6r.get('risk') if v6r.get('risk') is not None else '-'} "
+                f"| abuse={v6r.get('abuse_country') or '-'} | RDAP={v6r.get('rdap_name') or '-'}"
+            )
+            lines.append(f"  伴随出口 IPv6   : {report.ipv6_hint}{v6_extra}")
+        else:
+            lines.append(f"  伴随出口 IPv6   : {report.ipv6_hint}")
     lines.append(f"  纯净度总评      : {report.score}/100  [{report.grade}]  (状态: {report.status}, 有效数据源 {report.sources_ok}/{report.sources_total})")
     lines.append(f"  IP 类型画像     : {report.ip_type}")
     lines.append(f"  原生/广播判定   : {report.native_status} ({report.native_reason})")
     lines.append(f"  ASN / 持有组织  : {report.asn or '-'} {report.as_org or '-'} | 持有公司: {report.company_name or '-'} ({report.company_type or '-'})")
-    lines.append(f"  RDAP / PTR      : RIR={report.rir or '-'}, RDAP国家={report.rdap_country or '-'}, 网段名={report.rdap_name or '-'} | PTR={report.ptr_record or '无'}")
+    owner_flag = " [含受限地区]" if report.owner_region_restricted else ""
+    lines.append(
+        f"  RDAP / PTR      : RIR={report.rir or '-'}, RDAP国家={report.rdap_country or '-'}, "
+        f"abuse国家={report.abuse_country or '-'}{owner_flag}, 网段名={report.rdap_name or '-'} | PTR={report.ptr_record or '无'}"
+    )
+    if report.rdap_registrant_hint:
+        lines.append(f"  RDAP 维护标识   : {report.rdap_registrant_hint}")
 
     risk_str = f"{report.proxycheck_risk}/100" if report.proxycheck_risk is not None else "未知"
     sub_str = f"{report.subnet_devices} 台" if report.subnet_devices is not None else "未知"
     marked = ",".join(report.proxy_flags.get("marked_by") or []) or "无"
     lines.append(f"  代理与风险信号  : VPN/Proxy标记={marked} | Tor={report.proxy_flags.get('tor')} | Hosting={report.proxy_flags.get('hosting')} | proxycheck风险={risk_str} | 同/24设备={sub_str}")
 
-    if report.dnsbl_listed:
-        lines.append(f"  DNSBL 黑名单    : 命中 {len(report.dnsbl_listed)} 个 -> {', '.join(report.dnsbl_listed)}")
+    if target_ver == 6:
+        lines.append("  DNSBL 黑名单    : 已跳过 (DNSBL 主要覆盖 IPv4)")
+    elif report.dnsbl_listed:
+        dyn_txt = f"；动态IP标记: {', '.join(report.dynamic_ip_lists)}" if report.dynamic_ip_lists else ""
+        lines.append(f"  DNSBL 黑名单    : 命中 {len(report.dnsbl_listed)} 个 -> {', '.join(report.dnsbl_listed)}{dyn_txt}")
     else:
-        lines.append(f"  DNSBL 黑名单    : 全部干净 (通过 {report.dnsbl_clean_count}/{len(DNSBL_PROVIDERS)}，异常 {report.dnsbl_error_count})")
+        dyn_txt = f"；动态IP标记: {', '.join(report.dynamic_ip_lists)}" if report.dynamic_ip_lists else ""
+        lines.append(f"  DNSBL 黑名单    : 全部干净 (通过 {report.dnsbl_clean_count}/{len(DNSBL_PROVIDERS)}，异常 {report.dnsbl_error_count}){dyn_txt}")
 
     gr = report.google_risk
     if gr.get("checked"):
@@ -1038,7 +1218,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="检测当前代理节点（或指定公网 IPv4）的 IP 纯净度、原生属性、黑名单与 Google 风控状态"
     )
-    parser.add_argument("--ip", type=str, default=None, help="可选：指定待检测的公网 IPv4（不指定则自动探测当前出口）")
+    parser.add_argument("--ip", type=str, default=None, help="可选：指定待检测的公网 IPv4 或 IPv6（不指定则自动探测当前出口）")
     parser.add_argument("--proxy-port", type=int, default=None, help="手动指定本地代理端口（默认自动从系统代理推导，缺省 7890）")
     parser.add_argument("--direct", action="store_true", help="强制走默认系统网络栈/TUN，不使用显式本地 HTTP 代理端口")
     parser.add_argument("--timeout", type=float, default=8.0, help="单次 HTTP 请求超时秒数（默认 8.0）")

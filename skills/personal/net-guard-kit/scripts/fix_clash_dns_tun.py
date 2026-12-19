@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import ipaddress
 import json
 import re
 import shutil
@@ -165,6 +166,123 @@ def api_call(
         return resp.status, resp.read().decode("utf-8", errors="replace")
 
 
+def extract_domain_proxy_servers(profile_text: str) -> list[str]:
+    """仅在内存提取 proxies 段中为域名形式的 server，用于防死锁解析（绝不打印）。"""
+    domains: list[str] = []
+    seen: set[str] = set()
+    section = ""
+    for line in profile_text.splitlines():
+        if line and not line.startswith((" ", "\t", "#", "-")) and ":" in line:
+            section = line.split(":", 1)[0].strip().lower()
+            continue
+        if section != "proxies":
+            continue
+        m = re.search(r"\bserver\s*:\s*([^,}\s]+)", line)
+        if not m:
+            continue
+        val = m.group(1).strip().strip("'\"").lower()
+        if not val:
+            continue
+        try:
+            ipaddress.ip_address(val)
+            continue
+        except ValueError:
+            pass
+        if val not in seen:
+            seen.add(val)
+            domains.append(val)
+    return sorted(domains)
+
+
+def build_dns_tun_block(
+    relay_addr: str | None = None,
+    direct_policy_domains: list[str] | None = None,
+    include_cn_policy: bool = True,
+) -> str:
+    """构建 ipv6/dns/tun 区块；启用 --relay 时仅使用本地代理 DoH 中继作为默认上游。"""
+    if not relay_addr:
+        return DEFAULT_DNS_TUN_BLOCK
+
+    policy_entries: list[tuple[str, str]] = []
+    if include_cn_policy:
+        policy_entries.append(("+.cn", "223.5.5.5"))
+    for domain in direct_policy_domains or []:
+        if domain and domain != "+.cn":
+            policy_entries.append((domain, "223.5.5.5"))
+
+    policy_block = ""
+    if policy_entries:
+        # Clash Premium 的 nameserver-policy 仅接受单字符串值。
+        policy_lines = ["  nameserver-policy:"]
+        for key, server in policy_entries:
+            escaped = key.replace("'", "''")
+            policy_lines.append(f"    '{escaped}': '{server}'")
+        policy_block = "\n".join(policy_lines) + "\n"
+
+    escaped_relay = relay_addr.replace("'", "''")
+    return f"""ipv6: false
+dns:
+  enable: true
+  listen: '127.0.0.1:1053'
+  ipv6: false
+  default-nameserver:
+    - 223.5.5.5
+    - 119.29.29.29
+  use-hosts: true
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.18.0.1/16
+  fake-ip-filter:
+    - '*.lan'
+    - 'localhost.ptlogin2.qq.com'
+    - '+.srv.nintendo.net'
+    - '+.stun.playstation.net'
+    - 'stun.*.*.*'
+    - 'stun.*.*'
+    - 'time.*.com'
+    - 'time.*.gov'
+    - 'time.*.apple.com'
+    - 'time1.*.com'
+    - 'ntp.*.com'
+    - '+.msftconnecttest.com'
+    - '+.msftncsi.com'
+  nameserver:
+    - '{escaped_relay}'
+{policy_block}tun:
+  enable: true
+  stack: gvisor
+  dns-hijack:
+    - '198.18.0.2:53'
+    - 'any:53'
+  auto-route: true
+  auto-detect-interface: true
+"""
+
+
+def probe_dns_relay(host: str = "127.0.0.1", port: int = 1054, timeout: float = 5.0) -> tuple[bool, float, str]:
+    """向本地代理 DoH 中继发送真实域名 A 查询，验证返回 NOERROR 且非 SERVFAIL。"""
+    txid = b"\x5a\xa5"
+    pkt = txid + b"\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00\x07example\x03com\x00\x00\x01\x00\x01"
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.settimeout(timeout)
+    t0 = time.perf_counter()
+    try:
+        sock.sendto(pkt, (host, port))
+        resp, _ = sock.recvfrom(2048)
+        ms = (time.perf_counter() - t0) * 1000
+        if len(resp) < 12 or resp[:2] != txid:
+            return False, ms, "invalid-response"
+        is_resp = bool(resp[2] & 0x80)
+        rcode = resp[3] & 0x0F
+        ancount = int.from_bytes(resp[6:8], "big")
+        if not is_resp or rcode != 0 or ancount < 1:
+            return False, ms, f"rcode={rcode}, answers={ancount}"
+        return True, ms, f"rcode=0, answers={ancount}"
+    except OSError as exc:
+        return False, (time.perf_counter() - t0) * 1000, str(exc)
+    finally:
+        sock.close()
+
+
 def probe_tun_dns(server_ip: str = "198.18.0.2", port: int = 53, timeout: float = 2.0) -> tuple[bool, float, str]:
     """向 TUN DNS 发送 UDP A 查询验证是否正常返回 Fake-IP。"""
     pkt = b"\x12\x34\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00\x03www\x06google\x03com\x00\x00\x01\x00\x01"
@@ -273,6 +391,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--clash-exe", type=Path, default=None, help="手动指定 clash-win64.exe / mihomo.exe 路径用于语法校验")
     parser.add_argument("--dry-run", action="store_true", help="仅预览将要修改的文件与内容，不写入磁盘")
     parser.add_argument("--no-reload", action="store_true", help="仅修改配置文件，不通过 REST API 触发热重载")
+    parser.add_argument("--relay", default=None, help="可选：使用本地代理 DoH 中继（如 127.0.0.1:1054）作为 dns.nameserver，避免 DNS 泄露")
+    parser.add_argument("--no-cn-policy", action="store_true", help="配合 --relay 使用时，不为 +.cn 配置国内 nameserver-policy")
     parser.add_argument("--restore", type=Path, default=None, help="从指定的 .bak 备份文件一键回滚 Profile 并重载")
     args = parser.parse_args(argv)
 
@@ -301,12 +421,41 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     orig_text = profile_path.read_text(encoding="utf-8", errors="replace")
-    patched_text = patch_profile_content(orig_text, DEFAULT_DNS_TUN_BLOCK)
+    relay_addr: str | None = args.relay
+    policy_domains: list[str] = []
+    if relay_addr:
+        if ":" not in relay_addr:
+            print(f"[错误] --relay 参数须为 host:port 格式: {relay_addr}")
+            return 1
+        rhost, rport_s = relay_addr.rsplit(":", 1)
+        if not rport_s.isdigit():
+            print(f"[错误] --relay 端口无效: {relay_addr}")
+            return 1
+        if not args.dry_run:
+            ok, ms, info = probe_dns_relay(rhost, int(rport_s))
+            if not ok:
+                print(f"[错误] 本地 DNS 中继 {relay_addr} 探活失败 ({ms:.1f} ms, {info})，已放弃写入以防断网。")
+                return 1
+            print(f"[校验] 本地 DNS 中继 {relay_addr} 探活通过 ({ms:.1f} ms, {info})")
+        policy_domains = extract_domain_proxy_servers(orig_text)
+        print(f"[信息] 已为 {len(policy_domains)} 个域名形式代理节点配置防死锁 nameserver-policy（已脱敏）")
+
+    dns_tun_block = build_dns_tun_block(
+        relay_addr=relay_addr,
+        direct_policy_domains=policy_domains,
+        include_cn_policy=not args.no_cn_policy,
+    )
+    patched_text = patch_profile_content(orig_text, dns_tun_block)
 
     if args.dry_run:
-        print("[预览] --dry-run 模式：将写入以下 ipv6 / dns / tun 配置块（保留原 proxies/groups/rules）：")
+        print("[预览] --dry-run 模式：将写入以下 ipv6 / dns / tun 配置块（保留原 proxies/groups/rules，节点域名已隐藏）：")
         print("-" * 60)
-        print(DEFAULT_DNS_TUN_BLOCK.rstrip())
+        preview_block = build_dns_tun_block(
+            relay_addr=relay_addr,
+            direct_policy_domains=[f"<proxy-domain-{i+1}>" for i in range(len(policy_domains))],
+            include_cn_policy=not args.no_cn_policy,
+        )
+        print(preview_block.rstrip())
         print("-" * 60)
         return 0
 

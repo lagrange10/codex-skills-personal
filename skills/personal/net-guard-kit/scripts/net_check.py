@@ -37,6 +37,8 @@ if _SCRIPT_DIR not in sys.path:
     sys.path.insert(0, _SCRIPT_DIR)
 
 import ip_purity
+import fix_clash_dns_tun
+import toggle_browser_lang
 
 # 允许在 Windows 控制台正常输出 UTF-8
 if hasattr(sys.stdout, "reconfigure"):
@@ -62,6 +64,34 @@ CN_ISP_IPV6_PREFIXES: tuple[tuple[str, str], ...] = (
 
 # 已知常见 DNS 污染特征地址（仅作为辅助信号，核心判定仍结合 DoH 交叉验证）
 KNOWN_POISON_IPS = {"2001::1", "0.0.0.0", "127.0.0.1"}
+
+# 常见国内直连 DNS 关键词（用于只读审计 Clash nameserver 是否有上游泄露风险）
+DOMESTIC_DNS_KEYWORDS: tuple[str, ...] = (
+    "223.5.5.5", "223.6.6.6", "119.29.29.29", "182.254.116.116",
+    "114.114.114.114", "114.114.115.115", "180.76.76.76",
+    "alidns.com", "doh.pub", "dot.pub", "dnspod", "360.cn", "onedns.net",
+)
+
+# 常见出口国家/地区标准 UTC 偏移小时区间（用于设备时区一致性温和提示）
+COUNTRY_UTC_OFFSET_RANGES: dict[str, tuple[float, float]] = {
+    "JP": (9.0, 9.0),
+    "KR": (9.0, 9.0),
+    "SG": (8.0, 8.0),
+    "TW": (8.0, 8.0),
+    "HK": (8.0, 8.0),
+    "MO": (8.0, 8.0),
+    "CN": (8.0, 8.0),
+    "AU": (8.0, 11.0),
+    "NZ": (12.0, 13.0),
+    "US": (-10.0, -4.0),
+    "CA": (-8.0, -2.5),
+    "GB": (0.0, 1.0),
+    "DE": (1.0, 2.0),
+    "FR": (1.0, 2.0),
+    "NL": (1.0, 2.0),
+    "FI": (2.0, 3.0),
+    "UA": (2.0, 3.0),
+}
 
 
 @dataclass(frozen=True)
@@ -357,7 +387,7 @@ def check_proxy_and_sysproxy(ctx: CheckContext) -> CheckResult:
     """模块 1：检查代理进程、Windows 系统代理、环境变量及本地代理监听端口。"""
     log = ctx.logger
     log.info("=" * 72)
-    log.info("[模块 1/6] 检查代理进程、系统代理与本地监听端口")
+    log.info("[模块 1/7] 检查代理进程、系统代理与本地监听端口")
 
     ps_proc = (
         "Get-Process | Where-Object { $_.ProcessName -match "
@@ -447,7 +477,7 @@ def check_tun_and_routing(ctx: CheckContext) -> CheckResult:
     """模块 2：检查 TUN 虚拟网卡，并用 Find-NetRoute 实测内核对公网 IPv4/IPv6 的真实路由决策。"""
     log = ctx.logger
     log.info("=" * 72)
-    log.info("[模块 2/6] 检查 TUN 虚拟网卡与内核真实路由决策")
+    log.info("[模块 2/7] 检查 TUN 虚拟网卡与内核真实路由决策")
 
     ps_nic = (
         "Get-NetAdapter | Select-Object Name,InterfaceDescription,Status,ifIndex,LinkSpeed "
@@ -625,11 +655,111 @@ def probe_udp_dns(server_ip: str, port: int = 53, timeout: float = 2.0) -> tuple
         sock.close()
 
 
+def _parse_dns_txt_strings(packet: bytes) -> list[str]:
+    """解析标准 DNS 响应包中的 TXT 记录字符串（兼容压缩指针）。"""
+    if len(packet) < 12:
+        return []
+    qdcount = int.from_bytes(packet[4:6], "big")
+    ancount = int.from_bytes(packet[6:8], "big")
+    pos = 12
+
+    def skip_name(offset: int) -> int:
+        seen = 0
+        while offset < len(packet) and seen < 128:
+            seen += 1
+            length = packet[offset]
+            if length == 0:
+                return offset + 1
+            if (length & 0xC0) == 0xC0:
+                return offset + 2
+            offset += 1 + length
+        return len(packet)
+
+    for _ in range(qdcount):
+        pos = skip_name(pos) + 4
+        if pos > len(packet):
+            return []
+
+    texts: list[str] = []
+    for _ in range(ancount):
+        pos = skip_name(pos)
+        if pos + 10 > len(packet):
+            break
+        rtype = int.from_bytes(packet[pos : pos + 2], "big")
+        rdlength = int.from_bytes(packet[pos + 8 : pos + 10], "big")
+        pos += 10
+        end = pos + rdlength
+        if end > len(packet):
+            break
+        if rtype == 16:  # TXT
+            cur = pos
+            while cur < end:
+                slen = packet[cur]
+                cur += 1
+                if cur + slen > end:
+                    break
+                texts.append(packet[cur : cur + slen].decode("utf-8", errors="replace"))
+                cur += slen
+        pos = end
+    return texts
+
+
+def _extract_upstream_resolver_info(txt_records: list[str]) -> tuple[str, str]:
+    """从 o-o.myaddr.l.google.com 的 TXT 记录中提取上游解析器 IP 与 ECS 客户端子网。"""
+    resolver_ip = ""
+    ecs_subnet = ""
+    for item in txt_records:
+        s = item.strip()
+        if s.lower().startswith("edns0-client-subnet"):
+            m = re.search(r"([0-9a-fA-F:.]+/\d+)", s)
+            if m:
+                ecs_subnet = m.group(1)
+            continue
+        try:
+            addr = ipaddress.ip_address(s)
+            if addr.is_global and not resolver_ip:
+                resolver_ip = str(addr)
+        except ValueError:
+            continue
+    return resolver_ip, ecs_subnet
+
+
+def _probe_upstream_dns_resolver(server_ip: str, port: int = 53, timeout: float = 4.0) -> dict[str, Any]:
+    """向 TUN DNS 查询 o-o.myaddr.l.google.com TXT，识别上游真实递归解析器是否泄露至国内。"""
+    txid = b"\x7c\x31"
+    pkt = txid + b"\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00\x03o-o\x06myaddr\x01l\x06google\x03com\x00\x00\x10\x00\x01"
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.settimeout(timeout)
+    t0 = time.perf_counter()
+    try:
+        sock.sendto(pkt, (server_ip, port))
+        resp, _ = sock.recvfrom(2048)
+        ms = (time.perf_counter() - t0) * 1000
+        if len(resp) < 12 or resp[:2] != txid:
+            return {"ok": False, "ms": round(ms, 1), "error": "响应头无效"}
+        rcode = resp[3] & 0x0F
+        if rcode != 0:
+            return {"ok": False, "ms": round(ms, 1), "rcode": rcode, "error": f"rcode={rcode}"}
+        txts = _parse_dns_txt_strings(resp)
+        resolver_ip, ecs = _extract_upstream_resolver_info(txts)
+        return {
+            "ok": bool(resolver_ip),
+            "ms": round(ms, 1),
+            "resolver_ip": resolver_ip,
+            "ecs_subnet": ecs,
+            "txt_records": txts,
+        }
+    except OSError as exc:
+        return {"ok": False, "ms": round((time.perf_counter() - t0) * 1000, 1), "error": str(exc)}
+    finally:
+        sock.close()
+
+
 def check_dns_health(ctx: CheckContext) -> CheckResult:
-    """模块 3：检查 IPv4/IPv6 网卡 DNS 配置、TUN DNS 探活，以及核心域名的耗时、Fake-IP 与客观污染比对。"""
+    """模块 3：检查 IPv4/IPv6 网卡 DNS 配置、TUN DNS 探活、上游解析器泄露及核心域名解析健康度。"""
     log = ctx.logger
     log.info("=" * 72)
-    log.info("[模块 3/6] 检查 DNS 配置 (IPv4/IPv6)、TUN DNS 探活与核心域名解析健康度")
+    log.info("[模块 3/7] 检查 DNS 配置 (IPv4/IPv6)、TUN DNS 探活、上游泄露与解析健康度")
 
     ps_dns = (
         "Get-DnsClientServerAddress | Where-Object { $_.ServerAddresses.Count -gt 0 } | "
@@ -660,11 +790,54 @@ def check_dns_health(ctx: CheckContext) -> CheckResult:
     # 探活 TUN 虚拟网卡 DNS（例如 198.18.0.2:53），直接定位 11 秒卡顿与回退污染根因
     tun_dns_probe: dict[str, Any] = {}
     tun_dns_dead = False
+    upstream_probe: dict[str, Any] = {}
+    upstream_dns_leak = False
     for srv in dict.fromkeys(tun_dns_servers):
         ok, ms, info = probe_udp_dns(srv, 53, timeout=2.0)
         tun_dns_probe[srv] = {"ok": ok, "ms": round(ms, 1), "info": info}
         if ok:
             log.info("  TUN DNS 探活 (%s:53): 正常响应 (%.1f ms, 返回=%s)", srv, ms, info or "OK")
+            if not upstream_probe:
+                up = _probe_upstream_dns_resolver(srv, 53, timeout=4.0)
+                if up.get("ok") and up.get("resolver_ip"):
+                    r_ip = up["resolver_ip"]
+                    geo_resp = ctx.http.request(
+                        f"http://ip-api.com/json/{r_ip}?fields=status,countryCode,isp,as",
+                        proxy_url=ctx.proxy_url,
+                        timeout=min(ctx.config.http_timeout, 5.0),
+                    )
+                    if geo_resp.ok and geo_resp.body:
+                        try:
+                            g = json.loads(geo_resp.body)
+                            if g.get("status") == "success":
+                                up["country"] = str(g.get("countryCode") or "").upper()
+                                up["isp"] = str(g.get("isp") or "")
+                        except json.JSONDecodeError:
+                            pass
+                    upstream_probe = up
+                    if up.get("country") == "CN":
+                        upstream_dns_leak = True
+                        log.warning(
+                            "  上游 DNS 解析器探测 (%s:53): 实锤泄露! 上游=%s (%s %s)%s",
+                            srv,
+                            r_ip,
+                            up.get("country"),
+                            up.get("isp", ""),
+                            f", ECS={up['ecs_subnet']}" if up.get("ecs_subnet") else "",
+                        )
+                    else:
+                        log.info(
+                            "  上游 DNS 解析器探测 (%s:53): %s (%s %s, %.1f ms)%s",
+                            srv,
+                            r_ip,
+                            up.get("country") or "未知",
+                            up.get("isp") or "",
+                            up.get("ms", 0.0),
+                            f", ECS={up['ecs_subnet']}" if up.get("ecs_subnet") else "",
+                        )
+                elif up.get("rcode") == 2:
+                    upstream_probe = up
+                    log.warning("  上游 DNS 解析器探测 (%s:53): 返回 SERVFAIL（若启用本地 DoH 中继，请检查 127.0.0.1:1054 是否存活）", srv)
         else:
             tun_dns_dead = True
             log.warning("  TUN DNS 探活 (%s:53): 无响应/超时 (%.1f ms, %s) —— 将导致系统等待超时并回退到运营商 DNS！", srv, ms, info)
@@ -776,6 +949,26 @@ def check_dns_health(ctx: CheckContext) -> CheckResult:
                 3,
             )
         )
+    if upstream_dns_leak:
+        r_ip = upstream_probe.get("resolver_ip", "-")
+        r_isp = upstream_probe.get("isp", "国内运营商")
+        issues.append(f"上游 DNS 泄露至国内 ({r_ip} / {r_isp})")
+        recs.append(
+            Recommendation(
+                "dns_upstream_leak",
+                f"实锤上游 DNS 泄露：TUN DNS 向国内解析器 ({r_ip}, {r_isp}) 发起了真实查询！建议启动 proxy_dns_relay.py 并执行 fix_clash_dns_tun.py --relay 127.0.0.1:1054（或运行 startup_dns_guard.py --run），并将 GEOIP,CN 后置、为 IP-CIDR 补齐 no-resolve。",
+                3,
+            )
+        )
+    elif upstream_probe.get("rcode") == 2:
+        issues.append("上游 DNS 查询返回 SERVFAIL")
+        recs.append(
+            Recommendation(
+                "dns_relay_down",
+                "TUN DNS 上游解析返回 SERVFAIL，若已配置本地代理 DoH 中继，请确认 proxy_dns_relay.py 正在监听 127.0.0.1:1054。",
+                3,
+            )
+        )
     if failed_domains:
         issues.append(f"{len(failed_domains)} 个域名解析失败")
     if poison_domains:
@@ -811,6 +1004,8 @@ def check_dns_health(ctx: CheckContext) -> CheckResult:
         summary=summary,
         details={
             "tun_dns_probe": tun_dns_probe,
+            "upstream_dns_probe": upstream_probe,
+            "upstream_dns_leak": upstream_dns_leak,
             "fakeip_hits": fakeip_hits,
             "aaaa_hits": aaaa_hits,
             "slow_domains": slow_domains,
@@ -849,9 +1044,9 @@ def _query_ipinfo(ctx: CheckContext, proxy_url: str | None) -> dict[str, Any]:
     return {"ok": False}
 
 
-def _query_cloudflare_trace(ctx: CheckContext, proxy_url: str | None) -> dict[str, Any]:
-    """查询 Cloudflare 边缘看到的真实出口 IP 与地区码。"""
-    resp = ctx.http.request("https://www.cloudflare.com/cdn-cgi/trace", proxy_url=proxy_url)
+def _query_cloudflare_trace(ctx: CheckContext, proxy_url: str | None, url: str = "https://www.cloudflare.com/cdn-cgi/trace") -> dict[str, Any]:
+    """查询 Cloudflare 边缘看到的真实出口 IP 与地区码（可指定 claude.ai 等站点边缘）。"""
+    resp = ctx.http.request(url, proxy_url=proxy_url)
     if not resp.ok or not resp.body:
         return {"ok": False, "error": resp.error}
     kv = dict(line.split("=", 1) for line in resp.body.splitlines() if "=" in line)
@@ -917,13 +1112,14 @@ def check_egress_and_geo(ctx: CheckContext) -> CheckResult:
     """模块 4：三路径出口 IP（默认栈 / 显式代理 / 纯 IPv6）+ Cloudflare & Google 自身地区交叉验证。"""
     log = ctx.logger
     log.info("=" * 72)
-    log.info("[模块 4/6] 对比三路径出口 IP 与多源地区判定（含 Google GeoIP 与 IPv6 泄露实测）")
+    log.info("[模块 4/7] 对比三路径出口 IP 与多源地区判定（含 Google/Claude 边缘与 IPv6 泄露实测）")
 
     # 并发执行多源出口查询，减少总等待时间
     with concurrent.futures.ThreadPoolExecutor(max_workers=ctx.config.max_workers) as ex:
         f_def_ip = ex.submit(_query_ipinfo, ctx, None)
         f_def_cf = ex.submit(_query_cloudflare_trace, ctx, None)
         f_def_gg = ex.submit(_query_google_geo, ctx, None)
+        f_claude_cf = ex.submit(_query_cloudflare_trace, ctx, ctx.proxy_url, "https://claude.ai/cdn-cgi/trace")
         f_prx_ip = ex.submit(_query_ipinfo, ctx, ctx.proxy_url) if ctx.proxy_url else None
         f_prx_cf = ex.submit(_query_cloudflare_trace, ctx, ctx.proxy_url) if ctx.proxy_url else None
         f_prx_gg = ex.submit(_query_google_geo, ctx, ctx.proxy_url) if ctx.proxy_url else None
@@ -932,6 +1128,7 @@ def check_egress_and_geo(ctx: CheckContext) -> CheckResult:
         def_ip = f_def_ip.result()
         def_cf = f_def_cf.result()
         def_gg = f_def_gg.result()
+        claude_cf = f_claude_cf.result()
         prx_ip = f_prx_ip.result() if f_prx_ip else {"ok": False}
         prx_cf = f_prx_cf.result() if f_prx_cf else {"ok": False}
         prx_gg = f_prx_gg.result() if f_prx_gg else {"ok": False}
@@ -972,6 +1169,14 @@ def check_egress_and_geo(ctx: CheckContext) -> CheckResult:
     log_path("默认系统栈/TUN", def_ip, def_cf, def_gg)
     if ctx.proxy_url:
         log_path(f"显式代理 {ctx.config.proxy_host}:{ctx.detected_proxy_port}", prx_ip, prx_cf, prx_gg)
+    if claude_cf.get("ok"):
+        log.info(
+            "  [Claude 边缘 Trace] -> IP=%s | 地区=%s (节点=%s, %.1f ms)",
+            claude_cf["ip"],
+            claude_cf["country"],
+            claude_cf["colo"],
+            claude_cf["ms"],
+        )
 
     # 分析纯 IPv6 实测结果
     ipv6_leaked_cn = False
@@ -1005,7 +1210,7 @@ def check_egress_and_geo(ctx: CheckContext) -> CheckResult:
         log.info("  [纯 IPv6 实测] 默认栈纯 IPv6 接口不可达（无公网 IPv6 直连泄露）")
 
     # 将主出口 IPv4/IPv6 与 Cloudflare/Google 判定存入上下文，供模块 6（IP 纯净度）复用
-    for cand in (prx_ip, def_ip, prx_cf, def_cf):
+    for cand in (claude_cf, prx_ip, def_ip, prx_cf, def_cf):
         if cand.get("ok") and cand.get("ip"):
             cand_ip = str(cand["ip"])
             try:
@@ -1037,6 +1242,7 @@ def check_egress_and_geo(ctx: CheckContext) -> CheckResult:
 
     cc_def = str(def_ip.get("country") or def_cf.get("country") or "").upper()
     cc_prx = str(prx_ip.get("country") or prx_cf.get("country") or "").upper()
+    cc_claude = str(claude_cf.get("country") or "").upper()
     gg_def = str(def_gg.get("google_gl") or "").upper()
     gg_prx = str(prx_gg.get("google_gl") or "").upper()
 
@@ -1044,7 +1250,7 @@ def check_egress_and_geo(ctx: CheckContext) -> CheckResult:
         warnings.append("默认系统栈 IPv4 出口落在中国大陆(CN)")
         recs.append(Recommendation("egress_cn", "默认系统栈未走代理出口，请确认 TUN 模式已生效并检查分流规则。", 3))
 
-    restricted_hits = {c for c in (cc_def, cc_prx, gg_def, gg_prx) if c in RESTRICTED_REGIONS}
+    restricted_hits = {c for c in (cc_def, cc_prx, cc_claude, gg_def, gg_prx) if c in RESTRICTED_REGIONS}
     if restricted_hits:
         warnings.append(f"出口或 Google GeoIP 判定包含受限地区 {sorted(restricted_hits)}")
         recs.append(
@@ -1091,6 +1297,7 @@ def check_egress_and_geo(ctx: CheckContext) -> CheckResult:
             "proxy_ipinfo": prx_ip,
             "proxy_cf": prx_cf,
             "proxy_google_geo": prx_gg,
+            "claude_cf": claude_cf,
             "ipv6_direct_probe": v6_res,
             "ipv6_leaked_cn": ipv6_leaked_cn,
         },
@@ -1102,7 +1309,7 @@ def check_target_services(ctx: CheckContext) -> CheckResult:
     """模块 5：并发测试核心海外/AI 服务连通性与延迟（严格区分默认栈/TUN vs 显式代理）。"""
     log = ctx.logger
     log.info("=" * 72)
-    log.info("[模块 5/6] 并发测试核心服务连通性与延迟（对比默认系统栈 vs 显式代理）")
+    log.info("[模块 5/7] 并发测试核心服务连通性与延迟（对比默认系统栈 vs 显式代理）")
 
     def probe_target(target: ServiceTarget) -> dict[str, Any]:
         r_def = ctx.http.request(target.url, proxy_url=None, method=target.method)
@@ -1179,7 +1386,7 @@ def check_node_purity(ctx: CheckContext) -> CheckResult:
     """模块 6：评估当前代理节点（或指定公网 IPv4）的纯净度、原生属性、黑名单与 Google 风控状态。"""
     log = ctx.logger
     log.info("=" * 72)
-    log.info("[模块 6/6] 评估当前节点 IP 纯净度（类型、原生/广播、黑名单与 Google 风控）")
+    log.info("[模块 6/7] 评估当前节点 IP 纯净度（类型、原生/广播、黑名单与 Google 风控）")
 
     is_target_override = bool(ctx.config.target_ip)
     target_ip = ctx.config.target_ip or (ctx.egress_ipv4 or None)
@@ -1217,6 +1424,274 @@ def check_node_purity(ctx: CheckContext) -> CheckResult:
     )
 
 
+def audit_clash_profile_text(profile_text: str) -> dict[str, Any]:
+    """只读审计 Clash Profile 的 DNS/规则防泄露隐患（严格脱敏，绝不返回节点地址或密钥）。"""
+    section = ""
+    dns_sub = ""
+    nameservers: list[str] = []
+    policy_keys: set[str] = set()
+    ip_rules_missing_no_resolve = 0
+    seen_geoip_cn = False
+    domains_after_geoip_cn = 0
+    has_claude_rule = False
+    has_doh_proxy_rule = False
+
+    for line in profile_text.splitlines():
+        if line and not line.startswith((" ", "\t", "#", "-")) and ":" in line:
+            section = line.split(":", 1)[0].strip().lower()
+            dns_sub = ""
+            continue
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+
+        if section == "dns":
+            if re.match(r"^  [a-zA-Z0-9_-]+\s*:", line):
+                dns_sub = stripped.split(":", 1)[0].strip().lower()
+                continue
+            if dns_sub == "nameserver" and stripped.startswith("-"):
+                nameservers.append(stripped[1:].strip().strip("'\""))
+            elif dns_sub == "nameserver-policy" and ":" in stripped:
+                key = stripped.split(":", 1)[0].strip().strip("'\"").lower()
+                if key:
+                    policy_keys.add(key)
+
+        elif section == "rules" and stripped.startswith("-"):
+            rule = stripped[1:].strip().strip("'\"")
+            parts = [p.strip() for p in rule.split(",")]
+            if not parts:
+                continue
+            rt = parts[0].upper()
+            target = parts[1].lower() if len(parts) >= 2 else ""
+            if rt == "GEOIP" and target.upper() == "CN":
+                seen_geoip_cn = True
+            elif seen_geoip_cn and rt in ("DOMAIN", "DOMAIN-SUFFIX", "DOMAIN-KEYWORD"):
+                domains_after_geoip_cn += 1
+            if rt in ("IP-CIDR", "IP-CIDR6", "SRC-IP-CIDR"):
+                if not any(p.lower() == "no-resolve" for p in parts[3:]):
+                    ip_rules_missing_no_resolve += 1
+            if rt in ("DOMAIN", "DOMAIN-SUFFIX", "DOMAIN-KEYWORD") and ("claude.ai" in target or "anthropic.com" in target):
+                has_claude_rule = True
+            if target in ("1.1.1.1/32", "cloudflare-dns.com"):
+                has_doh_proxy_rule = True
+
+    domain_servers = fix_clash_dns_tun.extract_domain_proxy_servers(profile_text)
+    covered_count = sum(1 for d in domain_servers if d.lower() in policy_keys)
+    missing_policy_count = len(domain_servers) - covered_count
+
+    domestic_ns = [
+        ns for ns in nameservers if any(kw in ns.lower() for kw in DOMESTIC_DNS_KEYWORDS)
+    ]
+    uses_local_relay = [
+        ns for ns in nameservers if re.match(r"^(?:udp://)?127\.0\.0\.1:\d+$", ns.strip().lower())
+    ]
+
+    return {
+        "nameservers": nameservers,
+        "domestic_nameservers": domestic_ns,
+        "only_domestic_nameservers": bool(nameservers) and len(domestic_ns) == len(nameservers),
+        "uses_local_relay": uses_local_relay,
+        "domain_proxy_count": len(domain_servers),
+        "covered_policy_count": covered_count,
+        "missing_policy_count": missing_policy_count,
+        "ip_rules_missing_no_resolve": ip_rules_missing_no_resolve,
+        "domains_after_geoip_cn": domains_after_geoip_cn,
+        "has_claude_rule": has_claude_rule,
+        "has_doh_proxy_rule": has_doh_proxy_rule,
+    }
+
+
+def check_timezone_consistency(utc_offset_hours: float | None, exit_country: str) -> dict[str, Any]:
+    """比对系统时区 UTC 偏移与出口国家预期偏移，返回温和一致性评估。"""
+    cc = exit_country.upper().strip()
+    if utc_offset_hours is None or not cc or cc not in COUNTRY_UTC_OFFSET_RANGES:
+        return {"checked": False, "consistent": True}
+    lo, hi = COUNTRY_UTC_OFFSET_RANGES[cc]
+    consistent = (lo - 0.01) <= utc_offset_hours <= (hi + 0.01)
+    return {
+        "checked": True,
+        "consistent": consistent,
+        "exit_country": cc,
+        "local_utc_offset": utc_offset_hours,
+        "expected_utc_range": [lo, hi],
+    }
+
+
+def check_risk_and_split_guard(ctx: CheckContext) -> CheckResult:
+    """模块 7：只读审计 Clash DNS/分流防泄露护栏与设备时区/语言一致性。"""
+    log = ctx.logger
+    log.info("=" * 72)
+    log.info("[模块 7/7] 审计 Clash 分流/防泄露规则与设备地区一致性（纯只读脱敏）")
+
+    warnings: list[str] = []
+    recs: list[Recommendation] = []
+    clash_audit: dict[str, Any] = {"checked": False}
+
+    clash_dir = Path.home() / ".config" / "clash"
+    profile = fix_clash_dns_tun.find_active_profile(clash_dir) if clash_dir.exists() else None
+    if profile and profile.exists():
+        text = profile.read_text(encoding="utf-8", errors="replace")
+        clash_audit = audit_clash_profile_text(text)
+        clash_audit["checked"] = True
+        clash_audit["profile_name"] = profile.name
+
+        log.info(
+            "  活跃配置 %s | nameserver=%s | 域名节点防死锁覆盖=%d/%d | 缺失no-resolve=%d | GEOIP后域名规则=%d | Claude专属规则=%s",
+            profile.name,
+            clash_audit["nameservers"] or "无",
+            clash_audit["covered_policy_count"],
+            clash_audit["domain_proxy_count"],
+            clash_audit["ip_rules_missing_no_resolve"],
+            clash_audit["domains_after_geoip_cn"],
+            "有" if clash_audit["has_claude_rule"] else "无",
+        )
+
+        if clash_audit["domestic_nameservers"]:
+            warnings.append(f"dns.nameserver 含国内直连 DNS ({', '.join(clash_audit['domestic_nameservers'])})")
+            recs.append(
+                Recommendation(
+                    "dns_upstream_leak",
+                    "Clash dns.nameserver 存在国内直连 DNS，规则触发本地解析时将泄露真实查询；建议配合 proxy_dns_relay.py 与 fix_clash_dns_tun.py --relay 127.0.0.1:1054 修复。",
+                    3,
+                )
+            )
+
+        relay_ok_map: dict[str, bool] = {}
+        for r_addr in clash_audit["uses_local_relay"]:
+            clean_addr = r_addr.replace("udp://", "").replace("UDP://", "")
+            rhost, rport_s = clean_addr.rsplit(":", 1)
+            ok, ms, info = fix_clash_dns_tun.probe_dns_relay(rhost, int(rport_s), timeout=3.0)
+            relay_ok_map[clean_addr] = ok
+            if ok:
+                log.info("  本地 DNS 中继探活 (%s): 正常 (%.1f ms, %s)", clean_addr, ms, info)
+            else:
+                warnings.append(f"本地 DNS 中继 {clean_addr} 无响应")
+                recs.append(
+                    Recommendation(
+                        "dns_relay_down",
+                        f"Clash 配置引用了本地 DNS 中继 {clean_addr}，但当前探活失败 ({info})；请运行 proxy_dns_relay.py 或 startup_dns_guard.py --run 拉起中继。",
+                        3,
+                    )
+                )
+        clash_audit["relay_probe"] = relay_ok_map
+
+        if clash_audit["missing_policy_count"] > 0 and clash_audit["uses_local_relay"]:
+            warnings.append(f"{clash_audit['missing_policy_count']} 个域名节点缺防死锁 nameserver-policy")
+            recs.append(
+                Recommendation(
+                    "dns_deadlock_risk",
+                    f"检测到 {clash_audit['missing_policy_count']} 个域名形式代理节点未纳入 dns.nameserver-policy，切换至这些节点时可能触发 DNS 死锁；请重跑 startup_dns_guard.py --run 或 fix_clash_dns_tun.py --relay。",
+                    2,
+                )
+            )
+
+        if clash_audit["domains_after_geoip_cn"] > 0 or clash_audit["ip_rules_missing_no_resolve"] > 0:
+            warnings.append(
+                f"规则含 DNS 触发隐患(缺失no-resolve={clash_audit['ip_rules_missing_no_resolve']}, GEOIP,CN后域名={clash_audit['domains_after_geoip_cn']})"
+            )
+            recs.append(
+                Recommendation(
+                    "rules_no_resolve",
+                    "Clash 规则中存在未加 no-resolve 的 IP-CIDR 或排在域名规则前面的 GEOIP,CN，会提前触发本地解析并拖慢连接；建议运行 startup_dns_guard.py --run 自动优化。",
+                    2,
+                )
+            )
+
+        if not clash_audit["has_claude_rule"]:
+            warnings.append("缺少 Claude/Anthropic 专属分流规则")
+            recs.append(
+                Recommendation(
+                    "claude_split_rule",
+                    "未发现 claude.ai / anthropic.com 专属分流规则，目前依赖兜底 MATCH 规则；切换主策略组时可能误走香港/大陆节点，建议按需单独锁定支持地区节点。",
+                    1,
+                )
+            )
+    else:
+        log.info("  未发现本地 Clash 活跃配置，跳过规则审计")
+
+    # 设备时区与语言一致性检查（只读温和提示）
+    ps_env = (
+        "$tz = Get-TimeZone; "
+        "[PSCustomObject]@{ TzId=$tz.Id; UtcOffset=$tz.BaseUtcOffset.TotalHours; "
+        "Culture=(Get-Culture).Name; Home=(Get-WinHomeLocation).HomeLocation } | ConvertTo-Json -Compress"
+    )
+    ok_env, env_info, _ = run_ps_json(log, ps_env, timeout=ctx.config.ps_timeout, expect_list=False)
+    exit_cc = (
+        ctx.egress_countries.get("cloudflare")
+        or ctx.egress_countries.get("google_geo")
+        or ""
+    )
+    tz_res: dict[str, Any] = {"checked": False, "consistent": True}
+    if ok_env and isinstance(env_info, dict) and env_info.get("TzId"):
+        tz_res = check_timezone_consistency(env_info.get("UtcOffset"), exit_cc)
+        tz_res["tz_id"] = env_info.get("TzId")
+        tz_res["culture"] = env_info.get("Culture")
+        tz_res["home_location"] = env_info.get("Home")
+        log.info(
+            "  设备地区信息: TZ=%s (UTC%+.1f) | Culture=%s | Home=%s | 出口国家=%s",
+            tz_res["tz_id"],
+            float(env_info.get("UtcOffset") or 0.0),
+            tz_res["culture"],
+            tz_res["home_location"],
+            exit_cc or "未知",
+        )
+        if tz_res.get("checked") and not tz_res.get("consistent"):
+            lo, hi = tz_res["expected_utc_range"]
+            rng_txt = f"UTC{lo:+.0f}" if lo == hi else f"UTC{lo:+.0f}~{hi:+.0f}"
+            warnings.append(f"设备时区(UTC{float(env_info['UtcOffset']):+.0f})与出口国家({exit_cc}, {rng_txt})不一致")
+            recs.append(
+                Recommendation(
+                    "tz_mismatch",
+                    f"设备时区 {tz_res['tz_id']} 与出口地区 {exit_cc} 不一致，部分高风控平台（如 Claude/Google）会降低浏览器信誉分；电脑版可预览 toggle_timezone.py --set {exit_cc} --dry-run（支持 --restore 一键恢复），手机版可运行 toggle_timezone.py --mobile 查看 iOS/Android 切换与恢复步骤。",
+                    1,
+                )
+            )
+
+    # 浏览器 Accept-Languages 与出口国家一致性只读检查（不修改浏览器配置）
+    browser_lang_audit: list[dict[str, Any]] = []
+    expected_lang_list = toggle_browser_lang.COUNTRY_LANG_PRESETS.get(exit_cc.upper(), "") if exit_cc else ""
+    expected_primary = toggle_browser_lang.primary_lang_tag(expected_lang_list)
+    for prof in toggle_browser_lang.discover_browser_profiles("all"):
+        acc = prof["accept_languages"]
+        cur_primary = toggle_browser_lang.primary_lang_tag(acc)
+        matched = (not expected_primary) or (cur_primary == expected_primary)
+        browser_lang_audit.append({
+            "browser": prof["browser"],
+            "profile": prof["profile"],
+            "accept_languages": acc,
+            "primary_lang": cur_primary,
+            "expected_primary": expected_primary,
+            "consistent": matched,
+        })
+        log.info(
+            "  浏览器语言 [%s/%s]: %s | 预期首选=%s (%s)",
+            prof["browser"],
+            prof["profile"],
+            acc or "<未设置>",
+            expected_primary or "-",
+            "一致" if matched else "不一致",
+        )
+        if not matched:
+            warnings.append(f"{prof['browser']}({prof['profile']}) 首选语言({cur_primary or '无'})与出口({exit_cc}, 预期 {expected_primary})不一致")
+            recs.append(
+                Recommendation(
+                    "browser_lang_mismatch",
+                    f"检测到 {prof['browser']}({prof['profile']}) 的 Accept-Languages 首选为 {cur_primary or '无'}，与出口地区 {exit_cc}（常见为 {expected_primary}）不一致；可运行 toggle_browser_lang.py --set {exit_cc} --dry-run（退出浏览器后生效，支持 --restore 一键恢复）或 --mobile 查看手机端步骤。",
+                    1,
+                )
+            )
+
+    status = "WARN" if warnings else "PASS"
+    summary = "; ".join(warnings) if warnings else "Clash 分流/防泄露配置健康且设备时区、浏览器语言与出口一致"
+    return CheckResult(
+        category="风控护栏与规则审计",
+        status=status,
+        summary=summary,
+        details={"clash_audit": clash_audit, "device_locale": tz_res, "browser_languages": browser_lang_audit},
+        recommendations=recs,
+    )
+
+
 # ============================================================================
 # 4. 流水线编排与 CLI 入口
 # ============================================================================
@@ -1229,6 +1704,7 @@ CHECK_PIPELINE: tuple[Callable[[CheckContext], CheckResult], ...] = (
     check_egress_and_geo,
     check_target_services,
     check_node_purity,
+    check_risk_and_split_guard,
 )
 
 

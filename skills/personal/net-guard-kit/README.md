@@ -16,11 +16,17 @@
 
 | 文件 | 作用 | 是否修改系统/配置 |
 | :--- | :--- | :--- |
-| `net_check.py` | **核心全量体检脚本**：6 大模块全面检查代理、TUN 路由、DNS 污染、三路径出口（含 Google GeoIP 与 IPv6 实测）、6 项海外/AI 服务连通性及当前节点 IP 纯净度 | 否（纯只读） |
-| `ip_purity.py` | **独立节点 IP 纯净度检测脚本**：多源评估住宅/机房/VPN 标记、IANA RDAP 原生/跨区广播、6 大 DNSBL 黑名单、PTR 与 Google 实时风控，输出 0~100 分与扣分明细 | 否（纯只读） |
-| `fix_clash_dns_tun.py` | **Clash TUN DNS & Fake-IP 修复脚本**：自动定位当前激活的 Clash 配置文件，补齐 `tun.dns-hijack` + `fake-ip` + `ipv6: false`，语法校验通过后备份写入并无感热重载（自动保持策略组原选节点） | 是（带自动备份与一键回滚） |
+| `net_check.py` | **核心全量体检脚本**：7 大模块全面检查代理、TUN 路由、DNS 污染与上游泄露（含 `o-o.myaddr.l.google.com TXT`）、三路径出口（含 Cloudflare/Claude 边缘与 Google GeoIP、IPv6 实测）、6 项海外/AI 服务连通性、节点 IPv4/IPv6 纯净度以及 Clash 规则/设备时区审计 | 否（纯只读） |
+| `ip_purity.py` | **独立节点 IP 纯净度检测脚本**：支持 IPv4 与 IPv6，多源评估住宅/机房/VPN 标记、IANA RDAP 原生/租用/底层 `abuse` 与维护主体受限地区、7 大 DNSBL 黑名单（含 `dnsbl.spfbl.net` 动态 IP 标记）、PTR 与 Google 实时风控，输出 0~100 分与扣分明细 | 否（纯只读） |
+| `proxy_dns_relay.py` | **本地 DNS 转 DoH 代理中继**：仅监听 `127.0.0.1:1054`（UDP，`SO_EXCLUSIVEADDRUSE` 防多开），HTTPS Keep-Alive 隧道复用且强制核实 Clash 非 `DIRECT`/`REJECT` 代理链，失败返回 `SERVFAIL` 不回退国内 DNS | 是（本地后台监听） |
+| `fix_clash_dns_tun.py` | **Clash TUN DNS & Fake-IP 修复脚本**：自动定位当前激活的 Clash 配置文件，补齐 `tun.dns-hijack` + `fake-ip` + `ipv6: false`，支持 `--relay 127.0.0.1:1054` 接入代理 DoH 中继并自动生成脱敏的域名节点防死锁 `nameserver-policy` | 是（带自动备份与一键回滚） |
+| `startup_dns_guard.py` | **登录后自动守护脚本**：支持计划任务（`--install`/`--uninstall`）与当前用户启动文件夹（`--install-startup`/`--uninstall-startup`），自动保活代理 DoH 中继、注入 DoH/Google 规则、后置 `GEOIP,CN`、补齐 `IP-CIDR` `no-resolve` | 是（带自动备份与语法校验） |
 | `toggle_nic_ipv6.py` | **物理网卡 IPv6 开关脚本**：自动识别以太网 / WLAN 物理网卡（跳过虚拟网卡），支持一键查看、关闭或恢复 IPv6，堵死 IPv6 绕过 TUN 暴露国内运营商真实 IP 的漏洞 | 是（需 UAC 管理员确认，支持一键恢复） |
 | `net_diff.py` | **改前 / 改后报告对比工具**：对比两次 `net_check.py --json-out` 导出的 JSON 报告，直观展示每一项状态变化与整改结果 | 否（纯只读） |
+| `scan_nodes.py` | **按需节点横向扫描脚本**：临时切换策略组比较候选节点纯净度、伴随 IPv6 归属与 Claude 边缘延迟，`finally` 自动恢复原选节点 | 否（仅临时切组并恢复） |
+| `toggle_timezone.py` | **时区切换与一键恢复（区分电脑版与手机版）**：电脑版 Windows 支持 `--status` / `--set`（自动持久化备份原始时区，支持 `--dry-run`、国家码/IANA/Windows ID）与 `--restore`；手机版通过 `--mobile` 输出 iOS / Android 手动与可选 ADB 指南 | 电脑版 `--set`/`--restore` 修改时区（带备份可恢复） |
+| `toggle_browser_lang.py` | **浏览器 `Accept-Languages` 切换与一键恢复（区分电脑版与手机版）**：电脑版支持 Edge/Chrome（运行中保护不强杀浏览器，带备份与 `--restore`）；手机版 `--mobile` 输出步骤 | 电脑版 `--set`/`--restore` 修改浏览器语言 |
+| `tests/test_net_guard_kit.py` | **离线单元测试套件**：纯标准库 `unittest`，验证 DNS 中继解析、防死锁配置幂等、规则优化、节点扫描过滤排序、时区/浏览器语言备份恢复、IPv6/RDAP/SPFBL 判定及脱敏约束 | 否（离线只读） |
 | `README.md` | 本使用说明书 | — |
 
 > 运行 `net_check.py` 后，默认会在系统临时目录 `%TEMP%\net-guard-kit-logs` 中生成（也可通过 `--log-dir` 自定义），不会污染 Skill 目录带时间戳的详细 `DEBUG` 日志，方便随时排障。
@@ -80,7 +86,7 @@ python scripts\fix_clash_dns_tun.py
 python scripts\net_check.py --json-out logs\after.json
 python scripts\net_diff.py logs\before.json logs\after.json
 ```
-目标健康状态：**6 项全部 `PASS`、`Fake-IP` 全命中、DNS 延迟个位数毫秒、IPv6 零泄露、Google GeoIP 为目标海外地区（非 `CN`/`HK`）、核心服务 `6/6` 双路径全通、节点纯净度评分 `>= 70` 且零黑名单/零风控拦截**。
+目标健康状态：**前 6 项 `PASS`、Fake-IP 全命中且上游 DNS 无国内泄露、IPv6 无本机泄露、Cloudflare/Claude 边缘与 Google GeoIP 均为目标海外地区（非 `CN`/`HK`）、核心服务 `6/6` 双路径全通、节点纯净度 `>= 70` 且零恶性黑名单/零风控拦截、模块 7 无严重分流或中继异常**。
 
 ---
 
@@ -119,6 +125,8 @@ python scripts\fix_clash_dns_tun.py --help
 - `--clash-exe "<路径>"`：手动指定 `clash-win64.exe` 或 `mihomo.exe` 用于语法校验
 - `--dry-run`：仅预览不落盘
 - `--no-reload`：仅改文件，不调用本地 REST API 重载
+- `--relay 127.0.0.1:1054`：使用本地代理 DoH 中继作为 `dns.nameserver`（写入前探活，自动提取域名节点写脱敏单字符串 `nameserver-policy` 防死锁）
+- `--no-cn-policy`：配合 `--relay` 使用时不为 `+.cn` 添加国内 `nameserver-policy`
 - `--restore "<备份文件路径>"`：从 `.bak` 备份一键还原并重载
 
 ### 4. `toggle_nic_ipv6.py`
@@ -129,6 +137,37 @@ python scripts\toggle_nic_ipv6.py --help
 - `--disable`：关闭物理网卡 IPv6 并执行 `ipconfig /flushdns`
 - `--enable`：恢复物理网卡 IPv6
 - `--adapters "以太网,WLAN"`：手动指定目标网卡名称（逗号分隔）
+
+### 5. `toggle_timezone.py`（区分电脑版与手机版）
+
+**只改时区偏移，不改 UTC 系统时钟**（不影响两步验证 TOTP 验证码，但会影响系统显示时间、闹钟、日程与聊天本地时间戳；切换后需刷新/重启浏览器生效）。
+
+**电脑版（Windows）**：
+```powershell
+python scripts\toggle_timezone.py --status
+python scripts\toggle_timezone.py --set JP --dry-run   # 预览，不修改
+python scripts\toggle_timezone.py --set JP             # 支持国家码(JP/SG/US/TW)、IANA(Asia/Tokyo)或 Windows ID
+python scripts\toggle_timezone.py --restore            # 一键恢复原始时区（默认备份在 %LOCALAPPDATA%\net-guard-kit\timezone_backup.json）
+```
+
+**手机版（iOS / Android）**：
+```powershell
+python scripts\toggle_timezone.py --mobile             # 同时查看 iOS 与 Android
+python scripts\toggle_timezone.py --mobile ios         # 仅 iOS：设置 → 通用 → 日期与时间 → 关闭/重开「自动设置」
+python scripts\toggle_timezone.py --mobile android     # 仅 Android：手动路径 + 可选 USB ADB 命令
+```
+
+### 6. `toggle_browser_lang.py`（浏览器请求语言，区分电脑版与手机版）
+
+只修改浏览器 `Accept-Languages`（不影响 Windows 中文界面与 Cookie）；**电脑版**在检测到浏览器运行时会保护性拒绝改写（防退出覆盖或丢标签页）：
+
+```powershell
+python scripts\toggle_browser_lang.py --status
+python scripts\toggle_browser_lang.py --set JP --dry-run
+python scripts\toggle_browser_lang.py --set JP       # 退出 Edge/Chrome 后运行
+python scripts\toggle_browser_lang.py --restore      # 一键恢复原始语言列表
+python scripts\toggle_browser_lang.py --mobile       # 手机版 iOS/Android 浏览器步骤
+```
 
 ---
 
@@ -147,12 +186,18 @@ python scripts\toggle_nic_ipv6.py --help
 
 ```powershell
 python scripts\startup_dns_guard.py --install
+python scripts\startup_dns_guard.py --install-startup
 python scripts\startup_dns_guard.py --status
 python scripts\startup_dns_guard.py --uninstall
+python scripts\startup_dns_guard.py --uninstall-startup
 ```
 
-任务在用户登录后延迟一分钟运行，等待 Clash 启动；DNS 连续两次超时才执行现有修复，修复后再次探测。可用 `--run` 手动检查；任务使用安装时的 Python 和脚本绝对路径，移动后需重新安装。首次重启后仍需复测。这是自动恢复措施，不代表已查明启动配置失效的根因。
+任务在用户登录后运行；若计划任务创建被拒绝，可使用 `--install-startup` 在当前用户启动文件夹创建无窗口 `Net Guard DNS Relay.lnk` 与 `Net Guard Clash DNS.lnk` 快捷方式（`--status` 会一并检查计划任务、快捷方式、`127.0.0.1:1054` 中继与 `198.18.0.2:53` 探活状态）。
 
-如果计划任务创建被拒绝，也可使用当前用户启动文件夹中的快捷方式运行 `pythonw.exe "<工具包>\scripts\startup_dns_guard.py" --run`。这种方式不由 `--status` 或 `--uninstall` 管理；卸载时删除自己创建的启动文件夹快捷方式。
+登录守护会自动保活 `proxy_dns_relay.py`，在规则开头加载 `1.1.1.1/32`、`1.0.0.1/32`、`cloudflare-dns.com`、Claude/Anthropic 专属域名（按 `🤖 Claude` -> `🤖 OpenAI` -> `🚀 节点选择` 自动绑定，支持 `--claude-policy` 指定）、`DOMAIN-KEYWORD,google` 及 `scripts/google_domains.txt`（MetaCubeX meta-rules-dat 的 geosite/google 和 geosite/youtube 快照，更新于 2026-12-19，必须与脚本一起保存），将 `GEOIP,CN` 后置到所有域名规则之后并为 `IP-CIDR`/`IP-CIDR6` 补齐 `no-resolve`；故障修复时保留 `--relay 127.0.0.1:1054`。规则集仍可能遗漏域名，纯 IP 连接无法通过域名规则识别，不可声称覆盖所有 Google/AI 流量。
 
-登录守护会在启动时检查并优先加载 `google-analytics.com`、`gstatic.com`、`doubleclick.net` 的节点选择规则；缺失时先校验并备份，随后验证新连接并关闭这些域名的直连旧连接。检查仅在登录时执行，订阅更新或切换配置后需要重新运行守护；实现依赖策略组 `🚀 节点选择` 和本地代理端口 7890，不保证其他域名的分流。
+运行离线单元测试：
+
+```powershell
+python -m unittest discover -s tests -v
+```
