@@ -39,6 +39,7 @@ if _SCRIPT_DIR not in sys.path:
 import ip_purity
 import fix_clash_dns_tun
 import toggle_browser_lang
+import tune_udp_gaming
 
 # 允许在 Windows 控制台正常输出 UTF-8
 if hasattr(sys.stdout, "reconfigure"):
@@ -170,6 +171,7 @@ class CheckContext:
     proxy_port_reachable: bool = False
     tun_up: bool = False
     tun_interfaces: list[dict[str, Any]] = field(default_factory=list)
+    all_adapters: list[dict[str, Any]] = field(default_factory=list)
     egress_ipv4: str = ""
     egress_ipv6: str = ""
     egress_countries: dict[str, str] = field(default_factory=dict)
@@ -480,10 +482,11 @@ def check_tun_and_routing(ctx: CheckContext) -> CheckResult:
     log.info("[模块 2/7] 检查 TUN 虚拟网卡与内核真实路由决策")
 
     ps_nic = (
-        "Get-NetAdapter | Select-Object Name,InterfaceDescription,Status,ifIndex,LinkSpeed "
+        "Get-NetAdapter | Select-Object Name,InterfaceDescription,Status,ifIndex,LinkSpeed,MediaType,PhysicalMediaType "
         "| ConvertTo-Json -Compress"
     )
     _, nics, _ = run_ps_json(log, ps_nic, timeout=ctx.config.ps_timeout, expect_list=True)
+    ctx.all_adapters = nics if isinstance(nics, list) else []
 
     tun_nics: list[dict[str, Any]] = []
     for n in nics:
@@ -1544,6 +1547,306 @@ def check_timezone_consistency(utc_offset_hours: float | None, exit_country: str
     }
 
 
+def parse_cfw_leveldb_tun_state(blobs: list[bytes]) -> dict[str, Any]:
+    """从 Clash for Windows LocalStorage (leveldb) 原始字节中提取 isTunEnabled 与 tunSettings 状态。
+
+    仅读取上述两个非敏感布尔/存在性开关，绝不解析或返回任何 secret、订阅 URL 或节点信息。
+    """
+    is_tun_enabled: bool | None = None
+    has_tun_settings = False
+
+    # 匹配 leveldb 中 isTunEnabled 后的 ASCII/UTF-8 或 UTF-16LE 布尔值（按先后顺序覆盖，保留最新记录）
+    re_tun_ascii = re.compile(rb"isTunEnabled.{0,6}?(true|false)", re.DOTALL | re.IGNORECASE)
+    re_tun_utf16 = re.compile(
+        rb"isTunEnabled.{0,6}?(t\x00r\x00u\x00e\x00|f\x00a\x00l\x00s\x00e\x00)",
+        re.DOTALL | re.IGNORECASE,
+    )
+    re_settings = re.compile(rb"tunSettings.{0,6}?(\{|stack|dns-hijack|auto-route)", re.DOTALL | re.IGNORECASE)
+
+    for raw in blobs:
+        if not raw:
+            continue
+        hits: list[tuple[int, bool]] = []
+        for m in re_tun_ascii.finditer(raw):
+            hits.append((m.start(), m.group(1).lower() == b"true"))
+        for m in re_tun_utf16.finditer(raw):
+            hits.append((m.start(), m.group(1).lower().startswith(b"t")))
+        if hits:
+            hits.sort(key=lambda x: x[0])
+            is_tun_enabled = hits[-1][1]
+        if re_settings.search(raw):
+            has_tun_settings = True
+
+    return {
+        "is_tun_enabled": is_tun_enabled,
+        "has_tun_settings": has_tun_settings,
+        "overwrite_risk": bool(is_tun_enabled is True and not has_tun_settings),
+    }
+
+
+def inspect_cfw_tun_overwrite_risk(
+    roaming_dir: Path | None = None,
+    clash_dir: Path | None = None,
+) -> dict[str, Any]:
+    """只读检测 CFW 是否开启 isTunEnabled=true 但缺少 tunSettings（重启覆写 Profile 雷区）。"""
+    roam = roaming_dir or (Path.home() / "AppData" / "Roaming" / "clash_win")
+    cdir = clash_dir or (Path.home() / ".config" / "clash")
+    leveldb_dir = roam / "Local Storage" / "leveldb"
+
+    blobs: list[bytes] = []
+    sources: list[str] = []
+    if leveldb_dir.exists():
+        # .ldb 为已落盘 SSTable，.log 为更新的 WAL，按类型+文件名升序确保末尾为最新状态
+        files = sorted(
+            (p for p in leveldb_dir.iterdir() if p.is_file() and p.suffix.lower() in (".ldb", ".log")),
+            key=lambda p: (0 if p.suffix.lower() == ".ldb" else 1, p.name),
+        )
+        for fp in files:
+            try:
+                blobs.append(fp.read_bytes())
+                sources.append(fp.name)
+            except OSError:
+                continue
+
+    # 同时兼容可能存在 cfw-settings.yaml / settings.yaml 的部署形态（仅检测两个非敏感键）
+    yaml_tun_enabled: bool | None = None
+    yaml_has_settings = False
+    for yname in ("cfw-settings.yaml", "settings.yaml"):
+        yp = cdir / yname
+        if yp.exists() and yp.is_file():
+            try:
+                txt = yp.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            sources.append(yname)
+            m_en = re.search(r"^\s*isTunEnabled\s*:\s*(true|false)\b", txt, re.MULTILINE | re.IGNORECASE)
+            if m_en:
+                yaml_tun_enabled = m_en.group(1).lower() == "true"
+            m_set = re.search(r"^\s*tunSettings\s*:\s*(\S.+)?$", txt, re.MULTILINE)
+            if m_set:
+                val = (m_set.group(1) or "").strip().lower()
+                if val not in ("null", "~", "{}", "''", '""'):
+                    yaml_has_settings = True
+
+    if not sources:
+        return {
+            "checked": False,
+            "is_tun_enabled": None,
+            "has_tun_settings": False,
+            "overwrite_risk": False,
+        }
+
+    ldb_res = parse_cfw_leveldb_tun_state(blobs)
+    is_tun_enabled = yaml_tun_enabled if yaml_tun_enabled is not None else ldb_res["is_tun_enabled"]
+    has_tun_settings = bool(yaml_has_settings or ldb_res["has_tun_settings"])
+    return {
+        "checked": is_tun_enabled is not None or has_tun_settings,
+        "is_tun_enabled": is_tun_enabled,
+        "has_tun_settings": has_tun_settings,
+        "overwrite_risk": bool(is_tun_enabled is True and not has_tun_settings),
+    }
+
+
+def detect_degraded_wired_nics(adapters: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """检测处于 Up 状态的物理千兆/2.5GbE 有线网卡是否异常降速至 <= 100 Mbps。"""
+    degraded: list[dict[str, Any]] = []
+    for nic in adapters:
+        if not isinstance(nic, dict):
+            continue
+        if str(nic.get("Status") or "").lower() != "up":
+            continue
+        if tune_udp_gaming.is_virtual_adapter(nic) or tune_udp_gaming.is_wireless_adapter(nic):
+            continue
+        if not tune_udp_gaming.is_gigabit_capable_adapter(nic):
+            continue
+        speed_mbps = tune_udp_gaming.parse_link_speed_mbps(nic.get("LinkSpeed"))
+        if speed_mbps is not None and 0 < speed_mbps <= 100.0:
+            degraded.append(
+                {
+                    "name": str(nic.get("Name") or ""),
+                    "description": str(nic.get("InterfaceDescription") or ""),
+                    "link_speed": str(nic.get("LinkSpeed") or ""),
+                    "speed_mbps": speed_mbps,
+                }
+            )
+    return degraded
+
+
+def summarize_tcpip_port_exhaustion(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """汇总近 7 天 System 日志中 Tcpip Event ID 4231 / 4266 短端口耗尽次数。"""
+    c4231 = 0
+    c4266 = 0
+    for row in rows or []:
+        if not isinstance(row, dict):
+            continue
+        try:
+            ev_id = int(row.get("Id"))
+            cnt = int(row.get("Count") or 0)
+        except (TypeError, ValueError):
+            continue
+        if ev_id == 4231:
+            c4231 += cnt
+        elif ev_id == 4266:
+            c4266 += cnt
+    return {
+        "days": 7,
+        "count_4231": c4231,
+        "count_4266": c4266,
+        "total": c4231 + c4266,
+    }
+
+
+def evaluate_udp_stability_guard(
+    *,
+    cfw_tun: dict[str, Any],
+    degraded_nics: list[dict[str, Any]],
+    udp_global: dict[str, Any],
+    smhnr: dict[str, Any],
+    port_exhaustion: dict[str, Any],
+    drivers_analysis: dict[str, Any],
+) -> tuple[dict[str, Any], list[str], list[Recommendation]]:
+    """对 UDP 与系统稳定性护栏 6 项只读采集结果进行纯逻辑评估。"""
+    warnings: list[str] = []
+    recs: list[Recommendation] = []
+
+    if cfw_tun.get("overwrite_risk"):
+        warnings.append("CFW 开启 isTunEnabled=true 且无 tunSettings（重启可能覆写 Profile 的 DNS/TUN）")
+        recs.append(
+            Recommendation(
+                "cfw_tun_overwrite",
+                "检测到 Clash for Windows GUI 开启了 isTunEnabled=true 但未配置 tunSettings，重启 CFW 时可能覆写 Profile 的 dns/tun 段；建议关闭 CFW GUI 的 TUN Mode 开关改由 Profile 托管，或配置一致的 tunSettings。",
+                2,
+            )
+        )
+
+    if degraded_nics:
+        nic_desc = ", ".join(f"{n['name']}({n['link_speed']})" for n in degraded_nics)
+        warnings.append(f"活跃千兆/2.5GbE 物理有线网卡降速: {nic_desc}")
+        recs.append(
+            Recommendation(
+                "nic_link_degraded",
+                f"检测到千兆/2.5GbE 有线网卡当前协商速率异常降至 <=100 Mbps ({nic_desc})，易引发游戏/下载抖动与吞吐受限；请检查网线(建议 Cat5e/Cat6)、水晶头接触与路由器千兆口，并可用 tune_udp_gaming.py 关闭 GigaLite/节能属性。",
+                2,
+            )
+        )
+
+    uro = udp_global.get("uro")
+    uso = udp_global.get("uso")
+    enabled_offloads = [k.upper() for k, v in (("uro", uro), ("uso", uso)) if v == "enabled"]
+    if enabled_offloads:
+        warnings.append(f"Win11 全局 UDP 卸载开启 ({'/'.join(enabled_offloads)})")
+        recs.append(
+            Recommendation(
+                "udp_offload_enabled",
+                f"Windows 全局 UDP {'/'.join(enabled_offloads)} 处于 enabled 状态，与 TUN/WFP 驱动叠加时易引发游戏 UDP 掉包或高抖动；可运行 tune_udp_gaming.py --dry-run 预览并 --apply --only udp_stack 一键可逆关闭。",
+                2,
+            )
+        )
+
+    if smhnr.get("current_value") != 1:
+        warnings.append("Windows SMHNR 未禁用（TUN DNS 超时可能瞬间漏向物理网卡运营商 DNS）")
+        recs.append(
+            Recommendation(
+                "smhnr_enabled",
+                "未设置 DisableSmartNameResolution=1（Windows SMHNR 仍开启），TUN DNS 偶发超时时系统会并发向物理网卡运营商 DNS 发起查询导致污染/泄露；可运行 tune_udp_gaming.py --apply --only smhnr 一键可逆加固。",
+                2,
+            )
+        )
+
+    pe_total = int(port_exhaustion.get("total") or 0)
+    if pe_total > 0:
+        warnings.append(
+            f"近 7 天发生 {pe_total} 次 Tcpip 短端口耗尽 (4231={port_exhaustion.get('count_4231', 0)}, 4266={port_exhaustion.get('count_4266', 0)})"
+        )
+        recs.append(
+            Recommendation(
+                "tcpip_port_exhaustion",
+                f"近 7 天系统日志记录 {pe_total} 次 Tcpip 4231/4266 全局短端口耗尽，会导致新连接与 UDP/DNS 请求随机失败；建议排查高并发客户端/代理回环并结合 tune_udp_gaming.py 清理冲突 WFP 驱动与重复代理自启。",
+                2,
+            )
+        )
+
+    detected_drivers = drivers_analysis.get("detected_drivers") or []
+    active_zombies = [
+        d for d in detected_drivers if d.get("is_zombie") and d.get("start") != 4
+    ]
+    resident_wfp = [
+        d for d in detected_drivers if not d.get("is_zombie") and d.get("start") in (0, 1, 2)
+    ]
+    if active_zombies:
+        z_names = ", ".join(f"{d['service']}(Start={d.get('start')})" for d in active_zombies)
+        warnings.append(f"存在主程序已缺失的僵尸加速器 WFP 驱动 ({z_names})")
+        recs.append(
+            Recommendation(
+                "wfp_zombie_driver",
+                f"检测到僵尸第三方加速器内核驱动 ({z_names}，关联主程序/服务已丢失)，常驻内核 WFP 易干扰游戏 UDP 与短端口；可运行 tune_udp_gaming.py --dry-run --only drivers 预览并 --apply 安全设为 Disabled（不删文件，可 --restore）。",
+                2,
+            )
+        )
+    if resident_wfp:
+        r_names = ", ".join(f"{d['service']}(Start={d.get('start')})" for d in resident_wfp)
+        warnings.append(f"存在开机常驻的第三方加速器 WFP 驱动 ({r_names})")
+        recs.append(
+            Recommendation(
+                "wfp_resident_driver",
+                f"检测到常驻启动的第三方加速器 WFP 内核驱动 ({r_names})，不开加速器时仍常驻网络协议栈；如需保留软件按需使用，可运行 tune_udp_gaming.py --only drivers --manual-services {','.join(d['service'] for d in resident_wfp)} --dry-run。",
+                1,
+            )
+        )
+
+    details = {
+        "cfw_tun_overwrite": cfw_tun,
+        "degraded_wired_nics": degraded_nics,
+        "udp_global": {"uro": uro, "uso": uso},
+        "smhnr": {
+            "disabled": smhnr.get("current_value") == 1,
+            "current_value": smhnr.get("current_value"),
+        },
+        "tcpip_port_exhaustion_7d": port_exhaustion,
+        "wfp_accelerator_drivers": detected_drivers,
+    }
+    return details, warnings, recs
+
+
+def collect_udp_stability_guard(
+    ctx: CheckContext,
+) -> tuple[dict[str, Any], list[str], list[Recommendation]]:
+    """采集 UDP 与系统稳定性护栏 6 项只读数据（绝不修改系统、绝不泄露敏感信息）。"""
+    log = ctx.logger
+    cfw_tun = inspect_cfw_tun_overwrite_risk()
+
+    adapters = ctx.all_adapters
+    if not adapters:
+        ps_nic = (
+            "Get-NetAdapter | Select-Object Name,InterfaceDescription,Status,ifIndex,LinkSpeed,MediaType,PhysicalMediaType,PnPDeviceID "
+            "| ConvertTo-Json -Compress"
+        )
+        _, adapters, _ = run_ps_json(log, ps_nic, timeout=ctx.config.ps_timeout, expect_list=True)
+    degraded_nics = detect_degraded_wired_nics(adapters)
+
+    udp_global = tune_udp_gaming.probe_udp_stack()
+    smhnr = tune_udp_gaming.probe_smhnr()
+
+    ps_ev = (
+        "$start = (Get-Date).AddDays(-7); "
+        "$ev = Get-WinEvent -FilterHashtable @{LogName='System'; ProviderName='Tcpip'; Id=@(4231,4266); StartTime=$start} -ErrorAction SilentlyContinue; "
+        "if ($ev) { $ev | Group-Object Id | ForEach-Object { [PSCustomObject]@{ Id=[int]$_.Name; Count=$_.Count } } | ConvertTo-Json -Compress } "
+        "else { '[]' }"
+    )
+    _, ev_rows, _ = run_ps_json(log, ps_ev, timeout=ctx.config.ps_timeout, expect_list=True)
+    port_exhaustion = summarize_tcpip_port_exhaustion(ev_rows if isinstance(ev_rows, list) else [])
+
+    drivers_analysis = tune_udp_gaming.probe_drivers_group()
+    return evaluate_udp_stability_guard(
+        cfw_tun=cfw_tun,
+        degraded_nics=degraded_nics,
+        udp_global=udp_global,
+        smhnr=smhnr,
+        port_exhaustion=port_exhaustion,
+        drivers_analysis=drivers_analysis,
+    )
+
+
 def check_risk_and_split_guard(ctx: CheckContext) -> CheckResult:
     """模块 7：只读审计 Clash DNS/分流防泄露护栏与设备时区/语言一致性。"""
     log = ctx.logger
@@ -1734,13 +2037,33 @@ def check_risk_and_split_guard(ctx: CheckContext) -> CheckResult:
                 )
             )
 
+    # UDP 与系统稳定性护栏（纯只读：CFW 覆写雷区 / 网卡降速 / URO-USO / SMHNR / 短端口耗尽 / WFP 加速器驱动）
+    udp_guard_details, udp_warnings, udp_recs = collect_udp_stability_guard(ctx)
+    log.info(
+        "  UDP/系统稳定性护栏: URO=%s, USO=%s | SMHNR禁用=%s | 近7天短端口耗尽=%d | 降速有线网卡=%d | 加速器WFP驱动=%d | CFW覆写风险=%s",
+        udp_guard_details["udp_global"].get("uro") or "未知",
+        udp_guard_details["udp_global"].get("uso") or "未知",
+        "是" if udp_guard_details["smhnr"].get("disabled") else "否",
+        udp_guard_details["tcpip_port_exhaustion_7d"].get("total", 0),
+        len(udp_guard_details["degraded_wired_nics"]),
+        len(udp_guard_details["wfp_accelerator_drivers"]),
+        "是" if udp_guard_details["cfw_tun_overwrite"].get("overwrite_risk") else "否",
+    )
+    warnings.extend(udp_warnings)
+    recs.extend(udp_recs)
+
     status = "WARN" if warnings else "PASS"
-    summary = "; ".join(warnings) if warnings else "Clash 分流/防泄露配置健康且设备时区、浏览器语言与出口一致"
+    summary = "; ".join(warnings) if warnings else "Clash 分流/防泄露配置健康且设备时区、浏览器语言、UDP/系统护栏均正常"
     return CheckResult(
         category="风控护栏与规则审计",
         status=status,
         summary=summary,
-        details={"clash_audit": clash_audit, "device_locale": tz_res, "browser_languages": browser_lang_audit},
+        details={
+            "clash_audit": clash_audit,
+            "device_locale": tz_res,
+            "browser_languages": browser_lang_audit,
+            "udp_stability_guard": udp_guard_details,
+        },
         recommendations=recs,
     )
 

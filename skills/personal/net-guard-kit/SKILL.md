@@ -52,8 +52,14 @@ description: Windows 代理与 TUN 模式防“送中”网络环境体检、当
 10. `scripts/toggle_browser_lang.py`（浏览器 `Accept-Languages` 切换与一键恢复，区分电脑版与手机版）：
    - **电脑版（Edge / Chrome）**：`--status`、`--set <国家码|自定义列表>`（首次持久化备份原始语言至 `%LOCALAPPDATA%\net-guard-kit\browser_lang_backup.json`）、`--restore`、`--dry-run`；浏览器运行中默认拒绝覆写 `Preferences`（绝不强杀浏览器丢标签页）。
    - **手机版（iOS / Android）**：`--mobile` 输出 Safari / Chrome / Edge 网页语言切换与恢复步骤。
-11. `tests/test_net_guard_kit.py`（纯标准库离线单元测试）：
-   - 覆盖 `proxy_dns_relay`、`fix_clash_dns_tun`、`startup_dns_guard`、`scan_nodes`、`toggle_timezone`（含 Android ADB 解析与备份隔离）、`android_adb_check`、`toggle_browser_lang`、`ip_purity` 与 `net_check` 核心解析、幂等性与脱敏回归验证。
+11. `scripts/apply_direct_app.py` + `scripts/direct_apps.json`（数据驱动国内游戏/应用三层直连引擎）：
+   - 将三层直连闭环（`rules` 进程/域名直连、`dns.nameserver-policy` 国内解析、`dns.fake-ip-filter` 排除 Fake-IP）与具体应用清单解耦；新增游戏/应用只需在 `direct_apps.json` 或外部 `--registry <json>` 追加配置。
+   - 内置 `lol-cn`（国服英雄联盟 + WeGame + 腾讯 GVoice，严格隔离国际服 `RiotClientServices.exe` 与 `riotgames.com`）与 `wechat-cn` 模板；支持 `--list`、`--status`、`--apply`、`--remove`、`--dry-run`、`--restore`，与 `fix_clash_dns_tun.py` / `startup_dns_guard.py` 共存且幂等。
+12. `scripts/tune_udp_gaming.py`（Windows UDP 游戏环境与防污染可逆加固）：
+   - 数据驱动覆盖 5 组系统护栏：`udp_stack`（关闭 Win11 全局 UDP URO/USO）、`nic`（动态关闭活跃物理有线网卡的 UDP 校验和卸载/流控/中断调整/多层节能与电源休眠）、`smhnr`（写入 `DisableSmartNameResolution=1` 阻止 TUN DNS 超时瞬间回退物理网卡电信 DNS 污染）、`drivers`（识别并禁用主程序缺失的僵尸加速器 WFP 驱动与失效服务，或通过 `--manual-services` 改为手动按需启动，不删文件）、`autostart`（去重重复 Clash 自启项）。
+   - 支持 `--status`、`--dry-run`、`--apply`（首次自动备份至 `%LOCALAPPDATA%\net-guard-kit\udp_gaming_backup.json`，管理员项走标准 UAC 提权）与 `--restore` 一键还原。
+13. `tests/`（纯标准库离线单元测试套件）：
+   - 包含 `test_net_guard_kit.py`、`test_dns_guard_watch.py`、`test_direct_app.py`、`test_udp_gaming.py`，覆盖全部核心脚本解析、常驻守护状态机、三层直连跨模块协同、系统加固备份回滚与脱敏回归验证。
 
 ## 标准执行流程
 
@@ -140,7 +146,7 @@ python scripts\startup_dns_guard.py --status
   python "<skill-dir>\scripts\toggle_browser_lang.py" --set JP   # 退出浏览器后执行，支持 --restore 一键恢复
   python "<skill-dir>\scripts\toggle_browser_lang.py" --mobile   # 手机端步骤
   ```
-- 若需要管理当前用户启动文件夹中的无窗口中继与登录守护快捷方式，可使用 `startup_dns_guard.py --install-startup`、`--uninstall-startup` 与 `--status`（同时显示计划任务、启动项快捷方式、`127.0.0.1:1054` 与 `198.18.0.2:53` 实时探活状态）。
+- 若需要管理当前用户启动文件夹中的无窗口中继与常驻运行态契约守护快捷方式，可使用 `startup_dns_guard.py --install-startup`（启动项自动以 `--watch` 常驻运行，覆盖开机冷启动、中途重启 Clash、刷新 Profile 与休眠恢复；Clash 退出时保持安静，连续两次探活 `198.18.0.2:53` 超时自动热重载并 `ipconfig /flushdns`）、`--uninstall-startup` 与 `--status`（同时显示 CFW 前端覆写风险、常驻守护 PID、计划任务、启动项快捷方式、`127.0.0.1:1054` 与 `198.18.0.2:53` 实时探活与运行态漂移状态）。
 
 登录守护会在规则开头添加 `1.1.1.1/32`、`1.0.0.1/32`、`cloudflare-dns.com`、Claude/Anthropic 专属域名（自动绑定 `🤖 Claude` -> `🤖 OpenAI` -> `🚀 节点选择`，支持 `--claude-policy` 覆盖）、`DOMAIN-KEYWORD,google` 及 `scripts/google_domains.txt` 域名规则，同时自动将 `GEOIP,CN` 后置到所有域名规则之后并为 `IP-CIDR`/`IP-CIDR6` 补齐 `no-resolve`；先校验并备份，随后验证新连接并清理匹配的直连旧连接。故障修复时自动附带 `--relay 127.0.0.1:1054`，防止把上游覆盖回国内 DNS。清单 `scripts/google_domains.txt` 是 MetaCubeX meta-rules-dat 的 geosite/google 和 geosite/youtube 快照，更新于 2026-12-19，必须与脚本一起保存。纯 IP 连接无法通过域名规则识别，不可声称覆盖所有 Google/AI 流量。
 
@@ -160,3 +166,7 @@ python scripts\startup_dns_guard.py --status
 **验收四项**：`@198.18.0.2:53` 与系统解析返回真实国内本地 IP（毫秒级）；Clash `/connections` 与日志确认进程和域名 `100%` 命中 `DIRECT`；目标程序重启后无新增超时断线；Google / Claude 仍返回 `198.18.x.x` Fake-IP 且出口地区未漂移。
 
 **底层排障边界**：在 Windows + Clash Premium TUN 模式下，命中 `DIRECT` 仍是经 `wintun (MTU 9000) -> 用户态协议栈 -> 物理网卡 (MTU 1500)` 的逻辑直连。若三层配齐并重启程序后日志已全 `DIRECT` 且 DNS 正确，实时 UDP 游戏仍频繁超时断线，应继续按序排查：① 彻底退出代理/停用 TUN 做 5 分钟对照实验；② 检查第三方加速器残留 WFP 内核驱动冲突；③ 排查 Windows 动态短端口耗尽（事件日志 `Tcpip 4231/4266`）与第一跳网关延迟抖动；④ 必要时迁移至 Mihomo / sing-box 或改用系统代理分流。
+
+## 脱敏故障样板
+
+`examples/` 收录了 100% 脱敏的 Windows + Clash for Windows 0.20.39 + 国服 LOL 复合故障样板（[examples/README.md](examples/README.md)）：包含 `pitfall_clash_profile_sanitized.yml` 与 `pitfall_cfw_tun_override_and_host_pitfalls.example.json`，仅用于排障对照与回归参考；绝不提交真实 `secret`、订阅 URL、代理节点或公网 IP。

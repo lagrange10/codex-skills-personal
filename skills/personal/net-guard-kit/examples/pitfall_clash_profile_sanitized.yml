@@ -1,0 +1,107 @@
+# 脱敏故障样板：Clash Profile（Windows + Clash Premium TUN + 本地 DoH 中继）
+# 注意：本文件为 100% 脱敏教学/回归样板，不可直接作为生产节点配置使用。
+# 所有 secret、controller 端口、订阅链接与代理节点均已替换为 example 占位符。
+
+mixed-port: 7890
+allow-lan: true
+bind-address: '*'
+mode: rule
+log-level: info
+external-controller: '127.0.0.1:53663'
+secret: '<REDACTED>'
+
+clash-for-android:
+  append-system-dns: false
+
+ipv6: false
+
+dns:
+  enable: true
+  listen: '127.0.0.1:1053'
+  ipv6: false
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.18.0.1/16
+  # 【坑点 1】未加入国服实时 UDP 网游域名（如 +.lol.qq.com / +.gvoice.qq.com）
+  # 现象：开着 Clash 进游戏时，gpp-hn1-3.lol.qq.com 被分配 Fake-IP 198.18.0.206；
+  # 一旦中途关掉 Clash，虚拟网卡与 Fake-IP 映射消失，游戏进程因锁死旧地址无法软重连，必须强退重进。
+  # 修复：运行 apply_direct_app.py --apply lol-cn 补齐三层闭环（并隔离 RiotClientServices.exe）。
+  fake-ip-filter:
+    - '*.lan'
+    - '*.local'
+    - 'localhost.ptlogin2.qq.com'
+    # >>> 修复后由 apply_direct_app.py 合并以下条目 <<<
+    # - '+.lol.qq.com'
+    # - '+.tgp.qq.com'
+    # - '+.wegame.com'
+    # - '+.wegame.com.cn'
+    # - '+.gcloudsdk.com'
+    # - '+.gvoice.qq.com'
+    # - '+.game.qq.com'
+  nameserver:
+    - '127.0.0.1:1054' # 本地代理 DoH 中继（proxy_dns_relay.py）
+  # 【坑点 2】必须为域名形式的代理节点配置防死锁 policy（此处用 example.com 占位），
+  # 且必须为显式直连的国内 .com/.net 域名配置国内 DNS（223.5.5.5），否则直连流量会被海外 DoH 解析出跨区慢 IP。
+  nameserver-policy:
+    'node-a.example.com': '223.5.5.5'
+    'node-b.example.com': '223.5.5.5'
+    '+.cn': '223.5.5.5'
+    # >>> 修复后新增 lol-cn 国内解析策略 <<<
+    # '+.lol.qq.com': '223.5.5.5'
+    # '+.tgp.qq.com': '223.5.5.5'
+    # '+.wegame.com': '223.5.5.5'
+    # '+.wegame.com.cn': '223.5.5.5'
+    # '+.gcloudsdk.com': '223.5.5.5'
+    # '+.gvoice.qq.com': '223.5.5.5'
+    # '+.game.qq.com': '223.5.5.5'
+
+# 【关键说明】磁盘上的 tun: 区块本身是完好的！
+# 真正导致“重启 Clash 就 DNS 超时并污染”的不是本文件，而是 CFW 0.20.39 前端开启了 UI TUN Mode 却未保存 tunSettings，
+# 在冷启动内存里浅合并覆盖掉了 dns: 与 tun:（把 dns-hijack 写成 []，并抹掉 dns.listen）。
+# 治本：关闭 CFW UI 中的 TUN Mode 开关，让本段直接托管 TUN（且不要直接点开齿轮点 Save！）。
+tun:
+  enable: true
+  stack: gvisor
+  dns-hijack:
+    - '198.18.0.2:53'
+    - 'any:53'
+  auto-route: true
+  auto-detect-interface: true
+
+proxies:
+  - name: 'JP-Example-Node'
+    type: ss
+    server: 'node-a.example.com'
+    port: 443
+    cipher: aes-128-gcm
+    password: '<REDACTED>'
+
+proxy-groups:
+  - name: '🚀 节点选择'
+    type: select
+    proxies:
+      - 'JP-Example-Node'
+      - DIRECT
+  - name: '🤖 Claude'
+    type: select
+    proxies:
+      - 'JP-Example-Node'
+
+rule-providers:
+  placeholder:
+    type: file
+    behavior: domain
+    path: './rules/placeholder.yaml'
+
+rules:
+  # 防送中顶部受管块（DoH / Claude / Google）
+  - IP-CIDR,1.1.1.1/32,🚀 节点选择,no-resolve
+  - IP-CIDR,1.0.0.1/32,🚀 节点选择,no-resolve
+  - DOMAIN-SUFFIX,cloudflare-dns.com,🚀 节点选择
+  - DOMAIN-SUFFIX,claude.ai,🤖 Claude
+  - DOMAIN-SUFFIX,anthropic.com,🤖 Claude
+  - DOMAIN-KEYWORD,google,🚀 节点选择
+  # net-guard-google-end
+  # 【坑点 3】此处缺失 # net-guard-direct-app:lol-cn-start ... end 托管块。
+  # 注意：若本机同时安装了国际服 VALORANT（共用 RiotClientServices.exe），绝对不能将 RiotClientServices.exe 加入 DIRECT！
+  - GEOIP,CN,DIRECT,no-resolve
+  - MATCH,🚀 节点选择

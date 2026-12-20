@@ -1,0 +1,106 @@
+{
+  "schema_version": 1,
+  "description": "脱敏版真实复合故障现场快照（2026-12-20 案例）：记录 CFW 0.20.39 前端覆写 Bug 与关闭 Clash 后仍导致 LOL UDP 卡顿的系统级暗伤",
+  "sanitized": true,
+  "problem_2_clash_restart_dns_pollution": {
+    "client": "Clash for Windows 0.20.39 (Electron frontend + Clash Premium 2023.08.17)",
+    "disk_profile_corrupted": false,
+    "repro_rate_7d": "9/9 cold starts",
+    "cfw_local_storage": {
+      "isTunEnabled": true,
+      "tunSettings": "<MISSING>",
+      "isProfileMixin": false
+    },
+    "cfw_buggy_runtime_override": {
+      "dns": {
+        "enable": true,
+        "listen": "<REMOVED_BY_OVERRIDE>",
+        "enhanced-mode": "fake-ip",
+        "nameserver": [
+          "114.114.114.114",
+          "223.5.5.5",
+          "8.8.8.8"
+        ],
+        "nameserver-policy": {},
+        "fake-ip-filter": "<RESET_TO_MINIMAL_DEFAULTS>"
+      },
+      "tun": {
+        "enable": true,
+        "stack": "gvisor",
+        "auto-route": true,
+        "auto-detect-interface": true,
+        "dns-hijack": []
+      }
+    },
+    "amplifier": {
+      "windows_smhnr_disabled": false,
+      "physical_nic_dns": "<ISP_PLAINTEXT_DNS_REDACTED>",
+      "symptom": "198.18.0.2:53 times out (~2003 ms) -> SMHNR falls back to ISP DNS in ~16 ms -> poisoned IPs cached in Dnscache"
+    },
+    "guard_gap": "Legacy startup_dns_guard.py ran once at logon and exited (return 0), missing mid-session Clash restarts.",
+    "fix_applied": [
+      "Upgrade startup_dns_guard.py with continuous --watch daemon and CFW override risk detection",
+      "Disable Windows SMHNR (DisableSmartNameResolution=1)",
+      "Turn off CFW UI TUN Mode toggle so Profile's own tun: section manages TUN cleanly (do NOT click Save in TUN Settings with defaults)"
+    ]
+  },
+  "problem_1_lol_udp_lag_even_without_clash": {
+    "game": "League of Legends (CN / WeGame)",
+    "voice_engine": "GVoice SDK (hosted inside RiotClientServices.exe, independent reconnect/DNS re-resolution)",
+    "intl_isolation_warning": "Same PC also has VALORANT (Riot Games) sharing RiotClientServices.exe; never put RiotClientServices.exe in lol-cn DIRECT.",
+    "layered_root_causes": [
+      {
+        "layer": "clash_fake_ip_when_running",
+        "symptom": "Game started while Clash TUN was still active and bound to Fake-IP 198.18.x.x; exiting Clash mid-match caused permanent Soft Reconnect deadlock until restarting game.",
+        "fix": "apply_direct_app.py --apply lol-cn (three-layer closure: PROCESS-NAME + nameserver-policy + fake-ip-filter)"
+      },
+      {
+        "layer": "wfp_kernel_drivers",
+        "symptom": "Two third-party accelerator WFP drivers running at Start=1 (System) even with Clash and accelerators closed: XunYouFilter.sys (orphan/zombie, main app deleted) + nfwfp.sys (LeiGod).",
+        "fix": "tune_udp_gaming.py disabled XunYouFilter/XYProtectService & set nfwfp to Start=3 (Manual); reboot recommended to fully unload from kernel memory"
+      },
+      {
+        "layer": "nic_and_win11_udp_stack",
+        "before": {
+          "nic_model": "Realtek Gaming 2.5GbE Family Controller",
+          "link_speed_mbps": 100,
+          "udp_uro": "enabled",
+          "udp_uso": "enabled",
+          "udp_checksum_offload_ipv4_ipv6": "Rx & Tx Enabled",
+          "enable_green_ethernet": "Enabled",
+          "giga_lite": "Enabled",
+          "power_saving_mode": "Enabled",
+          "selective_suspend": "Enabled",
+          "flow_control": "Rx & Tx Enabled",
+          "interrupt_moderation": "Enabled",
+          "device_power_management_allow_off": true,
+          "first_hop_gateway_ping_ms": "min=3.0 / avg=4.1 / p95=7.0 / max=15.0 (1472B=13.0ms)",
+          "observed_link_drops_48h": 5,
+          "received_discarded_packets_5h": 1844
+        },
+        "after_software_hardening": {
+          "link_speed_mbps": 1000,
+          "udp_uro": "disabled",
+          "udp_uso": "disabled",
+          "nic_8_properties": "all disabled"
+        },
+        "hardware_followup": "Check Ethernet cable/jack and router/ONT Gigabit LAN port if 100Mbps fallback or 3-13s physical link drops recur."
+      },
+      {
+        "layer": "ephemeral_port_exhaustion_and_upstream",
+        "tcpip_events_30d": {
+          "4266_udp_exhausted": 17,
+          "4231_tcp_exhausted": 17,
+          "4227_reuse_fail": 1
+        },
+        "clash_log_anomaly_note": "On 2026-12-20 13:16 (same minute as 4266), Clash logged 455 total timeouts dialing 1.1.1.1:443 DIRECT and 613 DNS failures; previous day's 4266/4231 did not show the same burst, so culprit PID remains unconfirmed.",
+        "upstream_outage_note": "One ~30s disconnect occurred with Clash fully closed and affected GVoice + XMPP + DNS simultaneously (ISP/router outage)."
+      },
+      {
+        "layer": "duplicate_clash_autostart",
+        "symptom": "HKCU Run contained two duplicate entries pointing to the same CFW executable.",
+        "fix": "Deduplicated via tune_udp_gaming.py autostart group with full backup."
+      }
+    ]
+  }
+}

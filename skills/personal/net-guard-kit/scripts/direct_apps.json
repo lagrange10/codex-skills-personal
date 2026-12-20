@@ -1,0 +1,89 @@
+{
+  "$schema_version": "1.0",
+  "description": "net-guard-kit 数据驱动的国内应用/游戏三层直连模板库（PROCESS-NAME + DOMAIN-SUFFIX + fake-ip-filter + nameserver-policy）。新增应用只需向 apps 数组追加数据条目，无需修改引擎代码。",
+  "isolation_policy": "严格隔离国内应用与海外/国际服服务：禁止将海外敏感域名（Google/OpenAI/Claude/Anthropic/GitHub/Cloudflare/Riot 国际服等）、宽泛通配符（*）或跨区共用进程（如 RiotClientServices.exe）写入直连模板。",
+  "apps": [
+    {
+      "id": "lol-cn",
+      "name": "英雄联盟国服 (WeGame + GVoice)",
+      "category": "game-cn",
+      "description": "解决 Clash TUN Fake-IP 模式下国服 LOL 对局服域名被解析为 198.18.x.x 导致单向断流、关闭代理后客户端锁死在 Fake-IP 上无法重连的问题，同时覆盖 WeGame 启动器与腾讯 GVoice 语音。",
+      "isolation_note": "严格隔离国际服 VALORANT / Riot 生态：明确排除 RiotClientServices.exe、vgc.exe 及 riotgames.com / playvalorant.com，确保国际服客户端与外服游戏不受直连规则影响。",
+      "excluded_processes": [
+        "RiotClientServices.exe",
+        "RiotClientUx.exe",
+        "RiotClientUxRender.exe",
+        "RiotClientCrashHandler.exe",
+        "vgc.exe",
+        "vgtray.exe"
+      ],
+      "excluded_domains": [
+        "riotgames.com",
+        "riotcdn.net",
+        "playvalorant.com",
+        "pvp.net",
+        "valorant.com"
+      ],
+      "processes": [
+        "League of Legends.exe",
+        "LeagueClient.exe",
+        "LeagueClientUx.exe",
+        "LeagueClientUxRender.exe",
+        "wegame.exe",
+        "tgp_daemon.exe",
+        "rail.exe",
+        "cross.exe"
+      ],
+      "domains": [
+        "lol.qq.com",
+        "tgp.qq.com",
+        "wegame.com",
+        "wegame.com.cn",
+        "gcloudsdk.com",
+        "gvoice.qq.com",
+        "game.qq.com",
+        "gtimg.cn"
+      ],
+      "fake_ip_filter": [
+        "+.lol.qq.com",
+        "+.tgp.qq.com",
+        "+.wegame.com",
+        "+.wegame.com.cn",
+        "+.gcloudsdk.com",
+        "+.gvoice.qq.com",
+        "+.game.qq.com"
+      ]
+    },
+    {
+      "id": "wechat-cn",
+      "name": "微信桌面版 (Windows)",
+      "category": "app-cn",
+      "description": "可选示范模板：让 Windows 微信桌面端消息、音视频通话与文件传输获取真实国内直连 IP，避免 Fake-IP 导致语音通话或大文件传输抖动。",
+      "isolation_note": "仅覆盖微信国内核心域与 Windows 桌面主进程，不默认应用，也不影响海外服务或通用浏览器进程。",
+      "excluded_processes": [],
+      "excluded_domains": [
+        "google.com",
+        "cloudflare.com"
+      ],
+      "processes": [
+        "WeChat.exe",
+        "Weixin.exe",
+        "WeChatAppEx.exe"
+      ],
+      "domains": [
+        "weixin.qq.com",
+        "wx.qq.com",
+        "wechat.com",
+        "servicewechat.com",
+        "qlogo.cn",
+        "qpic.cn"
+      ],
+      "fake_ip_filter": [
+        "+.weixin.qq.com",
+        "+.wx.qq.com",
+        "+.wechat.com",
+        "+.servicewechat.com"
+      ]
+    }
+  ]
+}
