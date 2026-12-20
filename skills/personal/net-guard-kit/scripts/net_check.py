@@ -11,11 +11,13 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import concurrent.futures
 import datetime
 import http.client
 import ipaddress
 import json
+import locale
 import logging
 import os
 import re
@@ -236,23 +238,44 @@ def mask_proxy_url(raw: str) -> str:
     return raw
 
 
+def _decode_console_bytes(raw: bytes | None) -> str:
+    """容错解码子进程字节输出，优先 UTF-8，回退本地代码页，避免中文网卡名乱码。"""
+    if not raw:
+        return ""
+    for enc in ("utf-8-sig", "utf-8", locale.getpreferredencoding(False) or "gbk", "gb18030"):
+        try:
+            return raw.decode(enc)
+        except UnicodeDecodeError:
+            continue
+    return raw.decode("utf-8", errors="replace")
+
+
 def run_ps_json(
     logger: logging.Logger,
     script: str,
     timeout: int = 10,
     expect_list: bool = False,
 ) -> tuple[bool, Any, str]:
-    """执行只读 PowerShell 查询并安全解析 JSON，永不因异常导致主程序崩溃。"""
+    """执行只读 PowerShell 查询并安全解析 JSON，使用 UTF-16LE EncodedCommand 防中文乱码。"""
     compact_cmd = " | ".join(line.strip() for line in script.strip().splitlines() if line.strip())
     logger.debug("执行 PowerShell 查询: %s", compact_cmd)
+    utf8_prefix = (
+        "$utf8 = New-Object System.Text.UTF8Encoding($false); "
+        "[Console]::InputEncoding = $utf8; "
+        "[Console]::OutputEncoding = $utf8; "
+        "$OutputEncoding = $utf8; "
+    )
+    encoded = base64.b64encode((utf8_prefix + script).encode("utf-16-le")).decode("ascii")
+    run_kwargs: dict[str, Any] = {
+        "capture_output": True,
+        "timeout": timeout,
+    }
+    if os.name == "nt":
+        run_kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
     try:
         proc = subprocess.run(
-            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=timeout,
+            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encoded],
+            **run_kwargs,
         )
     except subprocess.TimeoutExpired:
         msg = f"PowerShell 查询超时 (>{timeout}s)"
@@ -263,8 +286,8 @@ def run_ps_json(
         logger.warning("  %s", msg)
         return False, ([] if expect_list else {}), msg
 
-    stdout = proc.stdout.strip()
-    stderr = proc.stderr.strip()
+    stdout = _decode_console_bytes(proc.stdout).strip() if isinstance(proc.stdout, (bytes, bytearray)) else str(proc.stdout or "").strip()
+    stderr = _decode_console_bytes(proc.stderr).strip() if isinstance(proc.stderr, (bytes, bytearray)) else str(proc.stderr or "").strip()
     if proc.returncode != 0 and stderr:
         logger.debug("PowerShell stderr (rc=%d): %s", proc.returncode, stderr)
 
@@ -1696,6 +1719,290 @@ def summarize_tcpip_port_exhaustion(rows: list[dict[str, Any]]) -> dict[str, Any
     }
 
 
+def default_route_bypass_state_path() -> Path:
+    """返回物理路由旁路状态文件的标准只读路径（与 route_bypass.py 松耦合共享）。"""
+    local_app = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
+    return Path(local_app) / "net-guard-kit" / "route_bypass_state.json"
+
+
+def _empty_route_bypass_report(state_path: Path | None = None) -> dict[str, Any]:
+    return {
+        "configured": False,
+        "enabled_apps": [],
+        "managed_cidr_count": 0,
+        "probed_count": 0,
+        "physical_hits": 0,
+        "tun_hits": 0,
+        "unknown_hits": 0,
+        "effective": None,
+        "probes": [],
+        "state_path": str(state_path) if state_path is not None else "",
+    }
+
+
+def cidr_representative_ip(cidr: str) -> str | None:
+    """从单个 IPv4 CIDR 计算代表探测 IP（网络地址 + 1，/32 返回自身）。"""
+    try:
+        net = ipaddress.ip_network(str(cidr).strip(), strict=False)
+    except ValueError:
+        return None
+    if net.version != 4:
+        return None
+    if net.prefixlen >= 32:
+        return str(net.network_address)
+    return str(ipaddress.IPv4Address(int(net.network_address) + 1))
+
+
+def load_route_bypass_state(state_path: Path | None = None) -> dict[str, Any]:
+    """纯只读加载 %LOCALAPPDATA%\\net-guard-kit\\route_bypass_state.json（文件缺失/损坏均优雅降级）。"""
+    path = state_path if state_path is not None else default_route_bypass_state_path()
+    base = {
+        "exists": False,
+        "configured": False,
+        "enabled_apps": [],
+        "managed_cidrs": [],
+        "state_path": str(path),
+    }
+    if not path.exists() or not path.is_file():
+        return base
+    base["exists"] = True
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8", errors="replace"))
+    except (OSError, json.JSONDecodeError, ValueError):
+        return base
+    if not isinstance(raw, dict):
+        return base
+
+    enabled_apps: list[str] = []
+    raw_apps = raw.get("enabled_apps")
+    if isinstance(raw_apps, list):
+        for item in raw_apps:
+            if isinstance(item, str) and item.strip():
+                enabled_apps.append(item.strip())
+            elif isinstance(item, dict):
+                app_id = str(item.get("id") or item.get("name") or "").strip()
+                if app_id:
+                    enabled_apps.append(app_id)
+    elif isinstance(raw_apps, dict):
+        for key in raw_apps.keys():
+            if str(key).strip():
+                enabled_apps.append(str(key).strip())
+    enabled_apps = list(dict.fromkeys(enabled_apps))
+
+    managed_cidrs: list[str] = []
+    raw_cidrs = raw.get("managed_cidrs")
+    if not isinstance(raw_cidrs, list) and isinstance(raw.get("routes"), list):
+        raw_cidrs = raw.get("routes")
+    if isinstance(raw_cidrs, list):
+        for item in raw_cidrs:
+            if isinstance(item, str) and item.strip():
+                managed_cidrs.append(item.strip())
+            elif isinstance(item, dict):
+                cval = str(item.get("cidr") or item.get("prefix") or item.get("DestinationPrefix") or "").strip()
+                if cval:
+                    managed_cidrs.append(cval)
+    managed_cidrs = list(dict.fromkeys(managed_cidrs))
+
+    base["enabled_apps"] = enabled_apps
+    base["managed_cidrs"] = managed_cidrs
+    base["configured"] = bool(enabled_apps)
+    return base
+
+
+def _is_tun_route_decision(
+    alias: str,
+    if_index: Any,
+    tun_indexes: set[Any],
+    adapters_by_index: dict[Any, dict[str, Any]],
+) -> bool:
+    """判定单条 Find-NetRoute 决策是否落入 TUN 虚拟网卡。"""
+    if if_index is not None and if_index in tun_indexes:
+        return True
+    alias_low = alias.lower()
+    if any(k in alias_low for k in ("clash", "mihomo", "wintun", "sing-tun", "tun")):
+        return True
+    nic = adapters_by_index.get(if_index)
+    if isinstance(nic, dict):
+        desc = f"{nic.get('Name', '')} {nic.get('InterfaceDescription', '')}".lower()
+        if any(k in desc for k in ("clash", "mihomo", "wintun", "sing-tun", "tun")):
+            return True
+    return False
+
+
+def evaluate_route_bypass_probes(
+    state: dict[str, Any],
+    probe_pairs: list[tuple[str, str]],
+    raw_decisions: list[dict[str, Any]],
+    *,
+    tun_indexes: set[Any] | None = None,
+    adapters: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """纯逻辑核验受管 CIDR 代表 IP 的 Find-NetRoute 结果是否命中非 TUN 物理网卡。"""
+    state_path = Path(state["state_path"]) if state.get("state_path") else None
+    if not state.get("configured"):
+        return _empty_route_bypass_report(state_path)
+
+    enabled_apps = list(state.get("enabled_apps") or [])
+    managed_cidrs = list(state.get("managed_cidrs") or [])
+    t_indexes = set(tun_indexes or set())
+    adapters_by_index = {
+        n.get("ifIndex"): n
+        for n in (adapters or [])
+        if isinstance(n, dict) and n.get("ifIndex") is not None
+    }
+    decision_by_ip: dict[str, dict[str, Any]] = {}
+    for row in raw_decisions or []:
+        if isinstance(row, dict) and row.get("probe_ip"):
+            decision_by_ip[str(row["probe_ip"])] = row
+
+    probes: list[dict[str, Any]] = []
+    physical_hits = 0
+    tun_hits = 0
+    unknown_hits = 0
+
+    for cidr, rep_ip in probe_pairs:
+        row = decision_by_ip.get(rep_ip)
+        if not row or not row.get("InterfaceAlias"):
+            unknown_hits += 1
+            probes.append(
+                {
+                    "cidr": cidr,
+                    "probe_ip": rep_ip,
+                    "interface_alias": "",
+                    "interface_index": None,
+                    "destination_prefix": "",
+                    "next_hop": "",
+                    "via_tun": False,
+                    "via_physical": False,
+                }
+            )
+            continue
+        alias = str(row.get("InterfaceAlias") or "")
+        if_index = row.get("InterfaceIndex")
+        via_tun = _is_tun_route_decision(alias, if_index, t_indexes, adapters_by_index)
+        via_physical = (not via_tun) and ("loopback" not in alias.lower())
+        if via_tun:
+            tun_hits += 1
+        elif via_physical:
+            physical_hits += 1
+        else:
+            unknown_hits += 1
+        probes.append(
+            {
+                "cidr": cidr,
+                "probe_ip": rep_ip,
+                "interface_alias": alias,
+                "interface_index": if_index,
+                "destination_prefix": str(row.get("DestinationPrefix") or ""),
+                "next_hop": str(row.get("NextHop") or ""),
+                "via_tun": via_tun,
+                "via_physical": via_physical,
+            }
+        )
+
+    probed_count = len(probe_pairs)
+    if not managed_cidrs:
+        effective: bool | None = False
+    elif probed_count == 0:
+        effective = None
+    elif tun_hits > 0:
+        effective = False
+    elif physical_hits == probed_count:
+        effective = True
+    else:
+        effective = None
+
+    return {
+        "configured": True,
+        "enabled_apps": enabled_apps,
+        "managed_cidr_count": len(managed_cidrs),
+        "probed_count": probed_count,
+        "physical_hits": physical_hits,
+        "tun_hits": tun_hits,
+        "unknown_hits": unknown_hits,
+        "effective": effective,
+        "probes": probes,
+        "state_path": str(state_path) if state_path is not None else "",
+    }
+
+
+def probe_route_bypass_status(
+    ctx: CheckContext,
+    state_path: Path | None = None,
+    max_probes: int = 5,
+) -> dict[str, Any]:
+    """只读读取 route_bypass_state.json 并抽取最多前 5 条 CIDR 代表 IP 做 Find-NetRoute 核验。"""
+    state = load_route_bypass_state(state_path)
+    if not state.get("configured"):
+        return _empty_route_bypass_report(Path(state["state_path"]) if state.get("state_path") else None)
+
+    probe_pairs: list[tuple[str, str]] = []
+    seen_ips: set[str] = set()
+    for cidr in state.get("managed_cidrs") or []:
+        rep_ip = cidr_representative_ip(cidr)
+        if rep_ip and rep_ip not in seen_ips:
+            seen_ips.add(rep_ip)
+            probe_pairs.append((cidr, rep_ip))
+            if len(probe_pairs) >= max_probes:
+                break
+
+    raw_decisions: list[dict[str, Any]] = []
+    if probe_pairs:
+        ip_list_ps = ",".join(f"'{ip}'" for _, ip in probe_pairs)
+        ps_find = (
+            f"@({ip_list_ps}) | ForEach-Object {{ "
+            "$ip = $_; "
+            "$r = Find-NetRoute -RemoteIPAddress $ip -ErrorAction SilentlyContinue | Select-Object -Last 1; "
+            "if ($r) { [PSCustomObject]@{ "
+            "probe_ip=$ip; DestinationPrefix=$r.DestinationPrefix; "
+            "InterfaceAlias=$r.InterfaceAlias; InterfaceIndex=$r.InterfaceIndex; "
+            "NextHop=$r.NextHop; RouteMetric=$r.RouteMetric } } "
+            "} | ConvertTo-Json -Compress"
+        )
+        _, raw_decisions, _ = run_ps_json(
+            ctx.logger,
+            ps_find,
+            timeout=ctx.config.ps_timeout,
+            expect_list=True,
+        )
+
+    tun_indexes = {n.get("ifIndex") for n in ctx.tun_interfaces if isinstance(n, dict) and n.get("ifIndex") is not None}
+    report = evaluate_route_bypass_probes(
+        state,
+        probe_pairs,
+        raw_decisions if isinstance(raw_decisions, list) else [],
+        tun_indexes=tun_indexes,
+        adapters=ctx.all_adapters,
+    )
+    for item in report["probes"]:
+        ctx.logger.debug(
+            "  物理路由旁路探测 [%s -> %s]: 命中前缀=%s -> 网卡=%s (ifIndex=%s, 物理=%s, TUN=%s)",
+            item["cidr"],
+            item["probe_ip"],
+            item["destination_prefix"] or "-",
+            item["interface_alias"] or "<未知>",
+            item["interface_index"],
+            item["via_physical"],
+            item["via_tun"],
+        )
+    return report
+
+
+def format_route_bypass_summary(route_bypass: dict[str, Any] | None) -> str:
+    """生成模块 7 摘要日志中的物理路由旁路紧凑状态串。"""
+    if not route_bypass or not route_bypass.get("configured"):
+        return "物理路由旁路=未配置"
+    apps = ",".join(str(a) for a in (route_bypass.get("enabled_apps") or []))
+    probed = int(route_bypass.get("probed_count") or 0)
+    phys = int(route_bypass.get("physical_hits") or 0)
+    tun_hits = int(route_bypass.get("tun_hits") or 0)
+    if route_bypass.get("effective") is True:
+        return f"物理路由旁路=生效(模板={apps}, 命中={phys}/{probed})"
+    if tun_hits > 0:
+        return f"物理路由旁路=失效/落入TUN(模板={apps}, 物理命中={phys}/{probed}, TUN命中={tun_hits})"
+    return f"物理路由旁路=待同步(模板={apps}, 命中={phys}/{probed})"
+
+
 def evaluate_udp_stability_guard(
     *,
     cfw_tun: dict[str, Any],
@@ -1704,8 +2011,9 @@ def evaluate_udp_stability_guard(
     smhnr: dict[str, Any],
     port_exhaustion: dict[str, Any],
     drivers_analysis: dict[str, Any],
+    route_bypass: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], list[str], list[Recommendation]]:
-    """对 UDP 与系统稳定性护栏 6 项只读采集结果进行纯逻辑评估。"""
+    """对 UDP 与系统稳定性护栏（含物理路由旁路）只读采集结果进行纯逻辑评估。"""
     warnings: list[str] = []
     recs: list[Recommendation] = []
 
@@ -1794,6 +2102,39 @@ def evaluate_udp_stability_guard(
             )
         )
 
+    rb = route_bypass if isinstance(route_bypass, dict) else _empty_route_bypass_report()
+    if rb.get("configured"):
+        apps_str = ", ".join(str(a) for a in (rb.get("enabled_apps") or []))
+        probed_count = int(rb.get("probed_count") or 0)
+        tun_hits = int(rb.get("tun_hits") or 0)
+        managed_cnt = int(rb.get("managed_cidr_count") or 0)
+        if tun_hits > 0:
+            tun_samples = [
+                f"{p.get('probe_ip')}->{p.get('interface_alias')}"
+                for p in (rb.get("probes") or [])
+                if p.get("via_tun")
+            ][:3]
+            sample_txt = f" ({', '.join(tun_samples)})" if tun_samples else ""
+            warnings.append(
+                f"物理路由旁路已启用模板({apps_str})，但 {tun_hits}/{probed_count} 条受管网段代表 IP 仍落入 Clash TUN"
+            )
+            recs.append(
+                Recommendation(
+                    "route_bypass_inactive",
+                    f"物理路由旁路已启用模板 ({apps_str})，但实测代表 IP 仍落入 Clash TUN{sample_txt}（非持久 ActiveStore 路由在重启或切网后会失效）；请运行 route_bypass.py --sync 重新同步下发物理旁路路由。",
+                    2,
+                )
+            )
+        elif managed_cnt == 0:
+            warnings.append(f"物理路由旁路已启用模板({apps_str})，但当前无受管 CIDR 路由记录")
+            recs.append(
+                Recommendation(
+                    "route_bypass_inactive",
+                    f"物理路由旁路状态文件显示已启用模板 ({apps_str})，但尚未记录受管 CIDR；请运行 route_bypass.py --sync 重新同步下发物理旁路路由。",
+                    2,
+                )
+            )
+
     details = {
         "cfw_tun_overwrite": cfw_tun,
         "degraded_wired_nics": degraded_nics,
@@ -1804,6 +2145,7 @@ def evaluate_udp_stability_guard(
         },
         "tcpip_port_exhaustion_7d": port_exhaustion,
         "wfp_accelerator_drivers": detected_drivers,
+        "route_bypass": rb,
     }
     return details, warnings, recs
 
@@ -1811,7 +2153,7 @@ def evaluate_udp_stability_guard(
 def collect_udp_stability_guard(
     ctx: CheckContext,
 ) -> tuple[dict[str, Any], list[str], list[Recommendation]]:
-    """采集 UDP 与系统稳定性护栏 6 项只读数据（绝不修改系统、绝不泄露敏感信息）。"""
+    """采集 UDP 与系统稳定性护栏（含物理路由旁路）只读数据（绝不修改系统、绝不泄露敏感信息）。"""
     log = ctx.logger
     cfw_tun = inspect_cfw_tun_overwrite_risk()
 
@@ -1837,6 +2179,7 @@ def collect_udp_stability_guard(
     port_exhaustion = summarize_tcpip_port_exhaustion(ev_rows if isinstance(ev_rows, list) else [])
 
     drivers_analysis = tune_udp_gaming.probe_drivers_group()
+    route_bypass = probe_route_bypass_status(ctx)
     return evaluate_udp_stability_guard(
         cfw_tun=cfw_tun,
         degraded_nics=degraded_nics,
@@ -1844,6 +2187,7 @@ def collect_udp_stability_guard(
         smhnr=smhnr,
         port_exhaustion=port_exhaustion,
         drivers_analysis=drivers_analysis,
+        route_bypass=route_bypass,
     )
 
 
@@ -2037,10 +2381,11 @@ def check_risk_and_split_guard(ctx: CheckContext) -> CheckResult:
                 )
             )
 
-    # UDP 与系统稳定性护栏（纯只读：CFW 覆写雷区 / 网卡降速 / URO-USO / SMHNR / 短端口耗尽 / WFP 加速器驱动）
+    # UDP 与系统稳定性护栏（纯只读：CFW 覆写雷区 / 网卡降速 / URO-USO / SMHNR / 短端口耗尽 / WFP 加速器驱动 / 物理路由旁路）
     udp_guard_details, udp_warnings, udp_recs = collect_udp_stability_guard(ctx)
+    rb_summary = format_route_bypass_summary(udp_guard_details.get("route_bypass"))
     log.info(
-        "  UDP/系统稳定性护栏: URO=%s, USO=%s | SMHNR禁用=%s | 近7天短端口耗尽=%d | 降速有线网卡=%d | 加速器WFP驱动=%d | CFW覆写风险=%s",
+        "  UDP/系统稳定性护栏: URO=%s, USO=%s | SMHNR禁用=%s | 近7天短端口耗尽=%d | 降速有线网卡=%d | 加速器WFP驱动=%d | CFW覆写风险=%s | %s",
         udp_guard_details["udp_global"].get("uro") or "未知",
         udp_guard_details["udp_global"].get("uso") or "未知",
         "是" if udp_guard_details["smhnr"].get("disabled") else "否",
@@ -2048,6 +2393,7 @@ def check_risk_and_split_guard(ctx: CheckContext) -> CheckResult:
         len(udp_guard_details["degraded_wired_nics"]),
         len(udp_guard_details["wfp_accelerator_drivers"]),
         "是" if udp_guard_details["cfw_tun_overwrite"].get("overwrite_risk") else "否",
+        rb_summary,
     )
     warnings.extend(udp_warnings)
     recs.extend(udp_recs)

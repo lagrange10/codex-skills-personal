@@ -74,6 +74,68 @@ def watch_pid_file() -> Path:
     return _state_dir() / "dns_guard_watch.pid"
 
 
+def route_bypass_state_file() -> Path:
+    return _state_dir() / "route_bypass_state.json"
+
+
+def get_route_bypass_summary(state_file: Path | None = None) -> dict[str, Any]:
+    """只读读取物理路由旁路状态文件摘要（松耦合、零外部依赖，读不到时静默返回未配置）。"""
+    path = state_file if state_file is not None else route_bypass_state_file()
+    empty = {
+        "configured": False,
+        "enabled_apps": [],
+        "managed_cidr_count": 0,
+        "state_file": str(path),
+    }
+    if not path.exists() or not path.is_file():
+        return empty
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8", errors="replace"))
+    except (OSError, json.JSONDecodeError, ValueError):
+        return empty
+    if not isinstance(raw, dict):
+        return empty
+
+    enabled_apps: list[str] = []
+    raw_apps = raw.get("enabled_apps")
+    if isinstance(raw_apps, list):
+        for item in raw_apps:
+            if isinstance(item, str) and item.strip():
+                enabled_apps.append(item.strip())
+            elif isinstance(item, dict):
+                app_id = str(item.get("id") or item.get("name") or "").strip()
+                if app_id:
+                    enabled_apps.append(app_id)
+    elif isinstance(raw_apps, dict):
+        for key in raw_apps.keys():
+            if str(key).strip():
+                enabled_apps.append(str(key).strip())
+    enabled_apps = list(dict.fromkeys(enabled_apps))
+    if not enabled_apps:
+        return empty
+
+    managed_cidrs: list[str] = []
+    raw_cidrs = raw.get("managed_cidrs")
+    if not isinstance(raw_cidrs, list) and isinstance(raw.get("routes"), list):
+        raw_cidrs = raw.get("routes")
+    if isinstance(raw_cidrs, list):
+        for item in raw_cidrs:
+            if isinstance(item, str) and item.strip():
+                managed_cidrs.append(item.strip())
+            elif isinstance(item, dict):
+                cval = str(item.get("cidr") or item.get("prefix") or item.get("DestinationPrefix") or "").strip()
+                if cval:
+                    managed_cidrs.append(cval)
+    managed_cidrs = list(dict.fromkeys(managed_cidrs))
+
+    return {
+        "configured": True,
+        "enabled_apps": enabled_apps,
+        "managed_cidr_count": len(managed_cidrs),
+        "state_file": str(path),
+    }
+
+
 def _watch_log_file() -> Path:
     return Path(tempfile.gettempdir()) / "net-guard-kit-logs" / "dns_guard_watch.log"
 
@@ -1295,7 +1357,17 @@ def manage_startup_shortcuts(action: str) -> int:
 
 
 def show_status() -> int:
-    rc_task = subprocess.run(task_command("status")).returncode
+    try:
+        task_res = subprocess.run(
+            task_command("status"),
+            capture_output=True,
+            creationflags=_no_window_flags(),
+        )
+        rc_task = int(task_res.returncode)
+    except OSError:
+        rc_task = 1
+    _safe_print(f"[计划任务] {TASK}: {'已安装' if rc_task == 0 else '未安装'}")
+
     sdir = _startup_dir()
     _safe_print(f"[启动项] 目录: {sdir}")
     for name, _, _, _ in _startup_shortcuts():
@@ -1328,6 +1400,13 @@ def show_status() -> int:
         f"[运行态漂移] drifted={drift['drifted']} | clash={'存活' if drift['clash_running'] else '未运行'} "
         f"| tun_adapter={'Up' if drift['tun_adapter_up'] else 'Down'} | {drift['summary']}"
     )
+
+    rb = get_route_bypass_summary()
+    if rb["configured"]:
+        apps_txt = ", ".join(rb["enabled_apps"])
+        _safe_print(f"[路由旁路] 已启用模板: {apps_txt} (受管 CIDR: {rb['managed_cidr_count']} 条)")
+    else:
+        _safe_print("[路由旁路] 未配置")
     return 0 if (ok and tun_ok) else (rc_task if rc_task != 0 else 1)
 
 

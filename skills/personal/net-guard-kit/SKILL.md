@@ -58,8 +58,12 @@ description: Windows 代理与 TUN 模式防“送中”网络环境体检、当
 12. `scripts/tune_udp_gaming.py`（Windows UDP 游戏环境与防污染可逆加固）：
    - 数据驱动覆盖 5 组系统护栏：`udp_stack`（关闭 Win11 全局 UDP URO/USO）、`nic`（动态关闭活跃物理有线网卡的 UDP 校验和卸载/流控/中断调整/多层节能与电源休眠）、`smhnr`（写入 `DisableSmartNameResolution=1` 阻止 TUN DNS 超时瞬间回退物理网卡电信 DNS 污染）、`drivers`（识别并禁用主程序缺失的僵尸加速器 WFP 驱动与失效服务，或通过 `--manual-services` 改为手动按需启动，不删文件）、`autostart`（去重重复 Clash 自启项）。
    - 支持 `--status`、`--dry-run`、`--apply`（首次自动备份至 `%LOCALAPPDATA%\net-guard-kit\udp_gaming_backup.json`，管理员项走标准 UAC 提权）与 `--restore` 一键还原。
-13. `tests/`（纯标准库离线单元测试套件）：
-   - 包含 `test_net_guard_kit.py`、`test_dns_guard_watch.py`、`test_direct_app.py`、`test_udp_gaming.py`，覆盖全部核心脚本解析、常驻守护状态机、三层直连跨模块协同、系统加固备份回滚与脱敏回归验证。
+13. `scripts/route_bypass.py`（Windows IPv4 LPM 物理路由旁路引擎 — 第 4 层直连闭环）：
+   - 彻底解决 Clash Premium (`2023.08.17`) 不支持 `route-exclude-address` 且 `gVisor` 用户态 UDP NAT 在高频网游长连接下出现“单向黑洞 + 60 秒续命死锁”的问题。
+   - 复用 `scripts/direct_apps.json` 中的 `bypass_cidrs` 与 `probe_domains`，在 Windows 路由表注入非持久 `ActiveStore` 精准直连路由（前缀 `>= /16` 远长于 Clash TUN 的 `/1 ~ /8`），经最长前缀匹配直接从物理网卡 `MTU 1500` 硬直连，0 经过 WinTun、0 经过 Clash（对局中重启 Clash 也不掉线），同时内置 Fail-Closed 闸门严格拒绝海外敏感段/私网/Fake-IP/过宽段，海外防送中 100% 无损。
+   - 支持 `--list`、`--status`（含 `Find-NetRoute` 实测选路验证）、`--apply`、`--sync`（切网/重启自动按最新物理默认网关重建）、`--clear`（一键清空）、`--install-task` / `--uninstall-task`（登录后延迟 30s 高权限无窗自动 `--sync`）及 `--probe-lol-logs`（只读扫描 LOL 历史对局日志核验机房 IP 覆盖率）。
+14. `tests/`（纯标准库离线单元测试套件）：
+   - 包含 `test_net_guard_kit.py`、`test_dns_guard_watch.py`、`test_direct_app.py`、`test_udp_gaming.py`、`test_route_bypass.py`、`test_route_bypass_integration.py`，覆盖全部核心脚本解析、常驻守护状态机、四层直连跨模块协同、LPM 路由旁路安全闸门、系统加固备份回滚与脱敏回归验证。
 
 ## 标准执行流程
 
