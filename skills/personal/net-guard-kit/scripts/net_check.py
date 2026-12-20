@@ -120,6 +120,7 @@ class CheckConfig:
     skip_purity: bool = False
     purity_only: bool = False
     target_ip: str | None = None
+    bypass_full: bool = False
     max_workers: int = 6
     console_verbose: bool = False
     log_dir: Path = field(default_factory=lambda: Path(tempfile.gettempdir()) / "net-guard-kit-logs")
@@ -1929,9 +1930,9 @@ def evaluate_route_bypass_probes(
 def probe_route_bypass_status(
     ctx: CheckContext,
     state_path: Path | None = None,
-    max_probes: int = 5,
+    max_probes: int | None = 5,
 ) -> dict[str, Any]:
-    """只读读取 route_bypass_state.json 并抽取最多前 5 条 CIDR 代表 IP 做 Find-NetRoute 核验。"""
+    """只读读取 route_bypass_state.json 并核验 CIDR 代表 IP 的 Find-NetRoute 选路（max_probes=None 表示全量）。"""
     state = load_route_bypass_state(state_path)
     if not state.get("configured"):
         return _empty_route_bypass_report(Path(state["state_path"]) if state.get("state_path") else None)
@@ -1943,7 +1944,7 @@ def probe_route_bypass_status(
         if rep_ip and rep_ip not in seen_ips:
             seen_ips.add(rep_ip)
             probe_pairs.append((cidr, rep_ip))
-            if len(probe_pairs) >= max_probes:
+            if max_probes is not None and len(probe_pairs) >= max_probes:
                 break
 
     raw_decisions: list[dict[str, Any]] = []
@@ -2001,6 +2002,113 @@ def format_route_bypass_summary(route_bypass: dict[str, Any] | None) -> str:
     if tun_hits > 0:
         return f"物理路由旁路=失效/落入TUN(模板={apps}, 物理命中={phys}/{probed}, TUN命中={tun_hits})"
     return f"物理路由旁路=待同步(模板={apps}, 命中={phys}/{probed})"
+
+
+def parse_scheduled_task_info(raw: Any, task_name: str = "NetGuardKit-Route-Bypass") -> dict[str, Any]:
+    """将 Get-ScheduledTask + Get-ScheduledTaskInfo 返回对象归一化为结构化状态。"""
+    if not isinstance(raw, dict) or not raw.get("installed"):
+        return {
+            "installed": False,
+            "name": task_name,
+            "state": None,
+            "run_level": None,
+            "last_run_time": None,
+            "last_task_result": None,
+            "never_run": False,
+        }
+    last_run_str = str(raw.get("last_run_time") or "").strip() or None
+    raw_result = raw.get("last_task_result")
+    last_result: int | None
+    try:
+        last_result = int(raw_result) if raw_result is not None else None
+    except (TypeError, ValueError):
+        last_result = None
+    year_sentinel = False
+    if last_run_str and len(last_run_str) >= 4 and last_run_str[:4].isdigit():
+        year_sentinel = int(last_run_str[:4]) < 2000
+    # 267011 = 0x41303 SCHED_S_TASK_HAS_NOT_RUN
+    never_run = bool(year_sentinel or last_result == 267011)
+    return {
+        "installed": True,
+        "name": str(raw.get("name") or task_name),
+        "state": str(raw.get("state") or "") or None,
+        "run_level": str(raw.get("run_level") or "") or None,
+        "last_run_time": None if never_run else last_run_str,
+        "last_task_result": last_result,
+        "never_run": never_run,
+    }
+
+
+def probe_route_bypass_task_status(
+    ctx: CheckContext,
+    task_name: str = "NetGuardKit-Route-Bypass",
+) -> dict[str, Any]:
+    """只读查询 NetGuardKit-Route-Bypass 开机计划任务的状态与最近执行结果。"""
+    escaped = task_name.replace("'", "''")
+    ps = (
+        f"$t = Get-ScheduledTask -TaskName '{escaped}' -ErrorAction SilentlyContinue; "
+        "if (-not $t) { "
+        "[PSCustomObject]@{ installed=$false } | ConvertTo-Json -Compress "
+        "} else { "
+        "$i = Get-ScheduledTaskInfo -TaskName $t.TaskName -ErrorAction SilentlyContinue; "
+        "$lr = if ($i -and $i.LastRunTime) { $i.LastRunTime.ToString('yyyy-MM-dd HH:mm:ss') } else { $null }; "
+        "$res = if ($i) { [int64]$i.LastTaskResult } else { $null }; "
+        "[PSCustomObject]@{ installed=$true; name=$t.TaskName; state=[string]$t.State; "
+        "run_level=[string]$t.Principal.RunLevel; last_run_time=$lr; last_task_result=$res } | ConvertTo-Json -Compress "
+        "}"
+    )
+    ok, data, err = run_ps_json(ctx.logger, ps, timeout=ctx.config.ps_timeout, expect_list=False)
+    info = parse_scheduled_task_info(data if ok else None, task_name=task_name)
+    if not ok and err:
+        info["error"] = err
+    return info
+
+
+def probe_lol_logs_coverage_readonly(
+    ctx: CheckContext,
+    enabled_apps: list[str] | None = None,
+) -> dict[str, Any]:
+    """松耦合动态复用 route_bypass.py 的纯本地 LOL GameLogs 只读覆盖率扫描（不做 DNS 探测）。"""
+    try:
+        import route_bypass  # type: ignore[import-not-found]
+    except Exception as exc:
+        return {"available": False, "reason": f"未找到 route_bypass.py ({type(exc).__name__})"}
+
+    try:
+        logs_dirs = route_bypass.discover_lol_logs_dirs()
+    except Exception as exc:
+        return {"available": False, "reason": f"定位 LOL 日志目录失败 ({type(exc).__name__})"}
+    if not logs_dirs:
+        return {"available": False, "reason": "未检测到本机 LOL GameLogs 目录"}
+
+    try:
+        registry = route_bypass.load_bypass_registry()
+        app_id = "lol-cn" if "lol-cn" in registry else (enabled_apps[0] if enabled_apps and enabled_apps[0] in registry else "")
+        tpl = registry.get(app_id)
+        if tpl is None:
+            return {"available": False, "reason": "未在 direct_apps.json 中找到含 bypass_cidrs 的模板"}
+        rep = route_bypass.probe_lol_logs(
+            logs_dirs[0],
+            tpl.bypass_cidrs,
+            probe_domains=(),
+            enable_dns_probe=False,
+        )
+    except Exception as exc:
+        ctx.logger.debug("LOL 日志覆盖率只读扫描失败: %s", exc)
+        return {"available": False, "reason": f"扫描失败: {type(exc).__name__}: {exc}"}
+
+    return {
+        "available": True,
+        "app_id": tpl.id,
+        "logs_dir": rep.get("logs_dir"),
+        "files_scanned": int(rep.get("files_scanned") or 0),
+        "public_ip_count": int(rep.get("public_ip_count") or 0),
+        "covered_ip_count": int(rep.get("covered_ip_count") or 0),
+        "uncovered_ip_count": int(rep.get("uncovered_ip_count") or 0),
+        "ip_coverage_pct": float(rep.get("ip_coverage_pct") or 100.0),
+        "uncovered_ips": [str(x.get("ip")) for x in (rep.get("uncovered_ips") or []) if isinstance(x, dict)][:10],
+        "recommended_cidrs": [str(x.get("cidr")) for x in (rep.get("recommended_cidrs") or []) if isinstance(x, dict)][:10],
+    }
 
 
 def evaluate_udp_stability_guard(
@@ -2135,6 +2243,44 @@ def evaluate_udp_stability_guard(
                 )
             )
 
+        task_info = rb.get("scheduled_task")
+        if isinstance(task_info, dict):
+            if not task_info.get("installed"):
+                warnings.append("物理路由旁路开机自动同步计划任务未安装")
+                recs.append(
+                    Recommendation(
+                        "route_bypass_task_missing",
+                        "未检测到 NetGuardKit-Route-Bypass 开机计划任务（重启后非持久路由会清空）；可运行 route_bypass.py --install-task 安装登录自动同步任务。",
+                        2,
+                    )
+                )
+            elif not task_info.get("never_run"):
+                last_rc = task_info.get("last_task_result")
+                # 0=成功，267009=0x41301 正在运行中
+                if last_rc not in (None, 0, 267009):
+                    warnings.append(f"物理路由旁路计划任务上次运行返回异常码 ({last_rc})")
+                    recs.append(
+                        Recommendation(
+                            "route_bypass_task_failed",
+                            f"开机计划任务 {task_info.get('name')} 上次执行返回码为 {last_rc}（运行时间 {task_info.get('last_run_time') or '未知'}）；建议手动运行 route_bypass.py --sync 排查。",
+                            2,
+                        )
+                    )
+
+        lol_probe = rb.get("lol_logs_probe")
+        if isinstance(lol_probe, dict) and lol_probe.get("available"):
+            uncov_cnt = int(lol_probe.get("uncovered_ip_count") or 0)
+            if uncov_cnt > 0:
+                rec_cidrs = ", ".join(lol_probe.get("recommended_cidrs") or [])
+                warnings.append(f"LOL 历史对局日志发现 {uncov_cnt} 个未覆盖机房 IP" + (f" (建议 {rec_cidrs})" if rec_cidrs else ""))
+                recs.append(
+                    Recommendation(
+                        "route_bypass_uncovered_ips",
+                        f"LOL 历史对局日志发现 {uncov_cnt} 个未纳入 bypass_cidrs 的公网机房 IP；请运行 route_bypass.py --probe-lol-logs 复核并补充到 direct_apps.json。",
+                        1,
+                    )
+                )
+
     details = {
         "cfw_tun_overwrite": cfw_tun,
         "degraded_wired_nics": degraded_nics,
@@ -2179,7 +2325,16 @@ def collect_udp_stability_guard(
     port_exhaustion = summarize_tcpip_port_exhaustion(ev_rows if isinstance(ev_rows, list) else [])
 
     drivers_analysis = tune_udp_gaming.probe_drivers_group()
-    route_bypass = probe_route_bypass_status(ctx)
+    if ctx.config.bypass_full:
+        route_bypass = probe_route_bypass_status(ctx, max_probes=None)
+        if route_bypass.get("configured"):
+            route_bypass["scheduled_task"] = probe_route_bypass_task_status(ctx)
+            route_bypass["lol_logs_probe"] = probe_lol_logs_coverage_readonly(
+                ctx,
+                enabled_apps=list(route_bypass.get("enabled_apps") or []),
+            )
+    else:
+        route_bypass = probe_route_bypass_status(ctx)
     return evaluate_udp_stability_guard(
         cfw_tun=cfw_tun,
         degraded_nics=degraded_nics,
@@ -2395,6 +2550,52 @@ def check_risk_and_split_guard(ctx: CheckContext) -> CheckResult:
         "是" if udp_guard_details["cfw_tun_overwrite"].get("overwrite_risk") else "否",
         rb_summary,
     )
+    if ctx.config.bypass_full:
+        rb = udp_guard_details.get("route_bypass") or {}
+        if rb.get("configured"):
+            bad_probes = [
+                f"{p.get('cidr')}->{p.get('interface_alias') or '?'}"
+                for p in (rb.get("probes") or [])
+                if not p.get("via_physical")
+            ]
+            log.info(
+                "  [--bypass-full] 全量受管 CIDR 核验: 物理命中 %d/%d (TUN=%d, 未知=%d)%s",
+                int(rb.get("physical_hits") or 0),
+                int(rb.get("probed_count") or 0),
+                int(rb.get("tun_hits") or 0),
+                int(rb.get("unknown_hits") or 0),
+                f" | 未命中={', '.join(bad_probes)}" if bad_probes else "",
+            )
+            task_info = rb.get("scheduled_task") or {}
+            if task_info.get("installed"):
+                if task_info.get("never_run"):
+                    task_run_txt = "尚未触发过（下次登录生效）"
+                else:
+                    task_run_txt = f"上次运行={task_info.get('last_run_time') or '-'} (rc={task_info.get('last_task_result')})"
+                log.info(
+                    "  [--bypass-full] 开机计划任务 %s: 状态=%s | 权限=%s | %s",
+                    task_info.get("name"),
+                    task_info.get("state") or "-",
+                    task_info.get("run_level") or "-",
+                    task_run_txt,
+                )
+            else:
+                log.info("  [--bypass-full] 开机计划任务 %s: 未安装", task_info.get("name") or "NetGuardKit-Route-Bypass")
+            lol_probe = rb.get("lol_logs_probe") or {}
+            if lol_probe.get("available"):
+                log.info(
+                    "  [--bypass-full] LOL 日志覆盖率 (%d 文件): 公网IP=%d | 已覆盖=%d (%.1f%%) | 未覆盖=%d%s",
+                    int(lol_probe.get("files_scanned") or 0),
+                    int(lol_probe.get("public_ip_count") or 0),
+                    int(lol_probe.get("covered_ip_count") or 0),
+                    float(lol_probe.get("ip_coverage_pct") or 100.0),
+                    int(lol_probe.get("uncovered_ip_count") or 0),
+                    f" ({', '.join(lol_probe.get('recommended_cidrs') or [])})" if lol_probe.get("uncovered_ip_count") else "",
+                )
+            else:
+                log.info("  [--bypass-full] LOL 日志覆盖率: 跳过 (%s)", lol_probe.get("reason") or "不可用")
+        else:
+            log.info("  [--bypass-full] 物理路由旁路未配置（无启用的受管模板）")
     warnings.extend(udp_warnings)
     recs.extend(udp_recs)
 
@@ -2441,6 +2642,11 @@ def parse_args(argv: list[str] | None = None) -> CheckConfig:
     parser.add_argument("--skip-purity", action="store_true", help="跳过模块 6（当前节点 IP 纯净度评估）")
     parser.add_argument("--purity-only", action="store_true", help="仅检查本地代理端口并测试节点 IP 纯净度")
     parser.add_argument("--ip", type=str, default=None, help="可选：在纯净度检测中指定待测公网 IPv4")
+    parser.add_argument(
+        "--bypass-full",
+        action="store_true",
+        help="深度检查物理路由旁路：核验全部受管 CIDR、开机计划任务运行记录与 LOL 日志未覆盖 IP（默认关闭）",
+    )
     parser.add_argument("-v", "--verbose", action="store_true", help="在控制台显示详细 DEBUG 日志（日志文件始终包含完整 DEBUG）")
     parser.add_argument("--log-dir", type=Path, default=None, help="日志文件保存目录（默认系统临时目录 %%TEMP%%/net-guard-kit-logs）")
     parser.add_argument("--json-out", type=Path, default=None, help="可选：额外导出结构化 JSON 诊断报告的路径")
@@ -2453,6 +2659,7 @@ def parse_args(argv: list[str] | None = None) -> CheckConfig:
         skip_purity=args.skip_purity,
         purity_only=args.purity_only,
         target_ip=args.ip,
+        bypass_full=args.bypass_full,
         console_verbose=args.verbose,
         json_out=args.json_out,
     )

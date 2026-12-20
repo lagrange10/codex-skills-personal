@@ -428,5 +428,104 @@ class TestStartupDnsGuardStatusPolish(unittest.TestCase):
         self.assertIn("[路由旁路] 未配置", out)
 
 
+class TestNetCheckBypassFullFlag(unittest.TestCase):
+    def test_parse_args_bypass_full_defaults_false_and_enables_flag(self) -> None:
+        self.assertFalse(net_check.parse_args([]).bypass_full)
+        self.assertTrue(net_check.parse_args(["--bypass-full"]).bypass_full)
+
+    def test_probe_route_bypass_status_max_probes_none_checks_all_cidrs(self) -> None:
+        ctx, _ = _make_test_ctx()
+        cidrs = [f"101.227.{i}.0/24" for i in range(1, 8)]
+        with tempfile.TemporaryDirectory() as td:
+            state_file = Path(td) / "route_bypass_state.json"
+            state_file.write_text(
+                json.dumps({"enabled_apps": ["lol-cn"], "managed_cidrs": cidrs}),
+                encoding="utf-8",
+            )
+            fake_rows = [
+                {
+                    "probe_ip": f"101.227.{i}.1",
+                    "DestinationPrefix": f"101.227.{i}.0/24",
+                    "InterfaceAlias": "以太网",
+                    "InterfaceIndex": 12,
+                    "NextHop": "192.168.71.1",
+                    "RouteMetric": 1,
+                }
+                for i in range(1, 8)
+            ]
+            with mock.patch.object(net_check, "run_ps_json", return_value=(True, fake_rows, "")):
+                default_rep = net_check.probe_route_bypass_status(ctx, state_path=state_file)
+                full_rep = net_check.probe_route_bypass_status(ctx, state_path=state_file, max_probes=None)
+        self.assertEqual(default_rep["probed_count"], 5)
+        self.assertEqual(full_rep["probed_count"], 7)
+        self.assertEqual(full_rep["physical_hits"], 7)
+        self.assertTrue(full_rep["effective"])
+
+    def test_scheduled_task_and_lol_probe_evaluation(self) -> None:
+        never_run = net_check.parse_scheduled_task_info(
+            {
+                "installed": True,
+                "name": "NetGuardKit-Route-Bypass",
+                "state": "Ready",
+                "run_level": "Highest",
+                "last_run_time": "1999-11-30 00:00:00",
+                "last_task_result": 267011,
+            }
+        )
+        self.assertTrue(never_run["never_run"])
+        self.assertIsNone(never_run["last_run_time"])
+
+        base_rb = {
+            "configured": True,
+            "enabled_apps": ["lol-cn"],
+            "managed_cidr_count": 14,
+            "probed_count": 14,
+            "physical_hits": 14,
+            "tun_hits": 0,
+            "unknown_hits": 0,
+            "effective": True,
+            "probes": [],
+        }
+
+        # 未曾运行 (267011) + LOL 日志 100% 覆盖 -> 不报 WARN
+        rb_ok = {
+            **base_rb,
+            "scheduled_task": never_run,
+            "lol_logs_probe": {"available": True, "uncovered_ip_count": 0, "recommended_cidrs": []},
+        }
+        _, warnings_ok, _ = net_check.evaluate_udp_stability_guard(**_clean_udp_inputs(), route_bypass=rb_ok)
+        self.assertEqual(warnings_ok, [])
+
+        # 任务失败码 + LOL 日志发现未覆盖 IP -> 分别报 WARN
+        rb_warn = {
+            **base_rb,
+            "scheduled_task": net_check.parse_scheduled_task_info(
+                {
+                    "installed": True,
+                    "name": "NetGuardKit-Route-Bypass",
+                    "state": "Ready",
+                    "run_level": "Highest",
+                    "last_run_time": "2026-12-20 22:00:00",
+                    "last_task_result": 1,
+                }
+            ),
+            "lol_logs_probe": {
+                "available": True,
+                "uncovered_ip_count": 2,
+                "recommended_cidrs": ["183.60.0.0/16"],
+            },
+        }
+        _, warnings_warn, recs_warn = net_check.evaluate_udp_stability_guard(**_clean_udp_inputs(), route_bypass=rb_warn)
+        self.assertEqual(len(warnings_warn), 2)
+        topics = {r.topic for r in recs_warn}
+        self.assertIn("route_bypass_task_failed", topics)
+        self.assertIn("route_bypass_uncovered_ips", topics)
+
+        # 任务未安装 -> 报 WARN
+        rb_missing = {**base_rb, "scheduled_task": net_check.parse_scheduled_task_info({"installed": False})}
+        _, _, recs_missing = net_check.evaluate_udp_stability_guard(**_clean_udp_inputs(), route_bypass=rb_missing)
+        self.assertIn("route_bypass_task_missing", {r.topic for r in recs_missing})
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1680,7 +1680,7 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--status", action="store_true", help="查看活跃物理网关、受管路由、计划任务与 Find-NetRoute 实测选路（默认）")
     mode.add_argument("--apply", type=str, metavar="IDS", help="应用指定模板的物理旁路路由（逗号分隔，如 lol-cn）")
     mode.add_argument("--sync", action="store_true", help="读取已保存启用状态，按当前最新物理网关幂等重建非持久路由")
-    mode.add_argument("--clear", action="store_true", help="清除全部受管非持久路由并清空启用列表（100% 可逆）")
+    mode.add_argument("--clear", action="store_true", help="清除全部受管非持久路由并清空启用列表（100%% 可逆）")
     mode.add_argument("--install-task", action="store_true", help=f"安装 Windows 开机登录自动同步计划任务 ({TASK_NAME})")
     mode.add_argument("--uninstall-task", action="store_true", help=f"卸载 Windows 计划任务 ({TASK_NAME})")
     mode.add_argument("--probe-lol-logs", action="store_true", help="纯只读扫描本机 LOL GameLogs 提取历史 peer_address 并统计覆盖率")
