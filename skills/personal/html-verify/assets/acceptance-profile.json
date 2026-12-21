@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "scope": "acceptance",
+  "register": "instrument",
+  "pageClass": "ct-acceptance",
+  "overviewOrder": ["verdict", "pending", "statusMap", "totals"],
+  "statuses": [
+    {"id": "PASS", "label": "通过", "color": "#1c7756", "background": "#e6f5ef", "cellBackground": "#1c7756", "cellColor": "#ffffff"},
+    {"id": "WARN", "label": "未闭合", "color": "#8a671d", "background": "#fff4db", "cellBackground": "#c39532", "cellColor": "#ffffff"},
+    {"id": "FAIL", "label": "未通过", "color": "#a42f34", "background": "#ffeceb", "cellBackground": "#a42f34", "cellColor": "#ffffff"},
+    {"id": "DEFERRED", "label": "暂缓", "color": "#5c6876", "background": "#eef1f4", "cellBackground": "#5c6876", "cellColor": "#ffffff"}
+  ],
+  "pendingStatuses": ["WARN", "FAIL"],
+  "showZeroCounts": true,
+  "text": {
+    "counts": "{total} 项里，通过 {PASS} 项，未闭合 {WARN} 项，未通过 {FAIL} 项，暂缓 {DEFERRED} 项。",
+    "pendingHeading": "还差这些事：",
+    "emptyPending": "本轮没有待补项。",
+    "deferredHeading": "已暂缓：",
+    "mapLabel": "完整 AC 逐项结论",
+    "mapCaption": "每格是一条完整 AC；格内为编号，结论同时见下方数量与明细表。"
+  },
+  "layout": {
+    "background": "#f6f8fa",
+    "maxWidthPx": 1500,
+    "textAlign": "left",
+    "titleFontSize": "var(--t-h2)",
+    "outcomeFontSize": "var(--t-lead)",
+    "metadataFontSize": "var(--t-small)",
+    "metadataColor": "var(--text-dim)",
+    "pendingColumns": 2,
+    "narrowMaxWidthPx": 600,
+    "narrowPendingColumns": 1,
+    "maxMapColumns": 15,
+    "cellSizePx": 36,
+    "cellGapPx": 8
+  }
+}

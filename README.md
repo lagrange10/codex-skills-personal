@@ -11,6 +11,7 @@ README.md                       本说明
 nacos.config.json               仓库与路径配置
 skill-links.json                Codex 链接契约
 skills/personal/                个人 Skill 唯一信源
+prompts/                        脱敏后的多 Agent 系统提示词与个人子规则
 scripts/                        旧版 PowerShell 工具
 ```
 

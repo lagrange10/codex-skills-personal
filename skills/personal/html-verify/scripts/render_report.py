@@ -22,7 +22,7 @@ def validate_data(data):
     if not isinstance(data.get('checks'), list) or not data['checks']:
         raise ValueError('checks must be a nonempty list')
     figures = data.get('figures', [])
-    ids = {'acceptance', 'engineering', 'figures', 'search'}
+    ids = {'acceptance', 'engineering', 'figures', 'search', 'experiments'}
     for kind, items in (('check', data['checks']), ('figure', figures)):
         for item in items:
             ident = item.get('id', '')
@@ -50,6 +50,19 @@ def validate_data(data):
                     raise ValueError(f'{ident}: visual PASS requires an actual image')
     check_ids = {x['id'] for x in data['checks']}
     figure_ids = {x['id'] for x in figures}
+    experiments = data.get('experiments', [])
+    if not isinstance(experiments, list):
+        raise ValueError('experiments must be a list')
+    for item in experiments:
+        ident = item.get('id', '')
+        if not re.fullmatch(r'[A-Za-z][A-Za-z0-9_-]*', ident) or ident in ids:
+            raise ValueError(f'Invalid or duplicate experiment id: {ident}')
+        ids.add(ident)
+        for key in ('title', 'purpose', 'method', 'criterion', 'result', 'decision'):
+            if not isinstance(item.get(key), str) or not item[key].strip():
+                raise ValueError(f'{ident}: missing {key}')
+        if any(x not in check_ids for x in item.get('checkIds', [])):
+            raise ValueError(f'{ident}: unknown check reference')
     for item in data['checks']:
         if any(x not in figure_ids for x in item.get('figureIds', [])):
             raise ValueError(f'{item["id"]}: unknown figure reference')
@@ -150,9 +163,20 @@ def render_report(data, labels, source_path, output_path):
     sources = [{'label':labels['dataLabel'], 'path':str(source_path)}, *data.get('sourceLinks', [])]
     source_links = ' · '.join(f'<a href="{escape(href_for(x["path"],source_dir,output_dir))}">{escape(x["label"])}</a>' for x in sources)
     figures_html = f'<h2 id="figures">{escape(labels["figuresTitle"])}</h2>{"".join(cards)}' if cards else ''
+    experiment_cards = []
+    for item in data.get('experiments', []):
+        fields = ''.join(f'<p><strong>{escape(labels[key + "Label"])}：</strong>{escape(item[key])}</p>'
+                         for key in ('purpose', 'method', 'criterion', 'result', 'decision'))
+        checks = ' · '.join(f'<a data-check="{escape(x)}" href="#{escape(x)}">{escape(x)}</a>'
+                            for x in item.get('checkIds', []))
+        experiment_cards.append(f'<article class="panel" id="{escape(item["id"])}"><h3>{escape(item["title"])}</h3>{fields}<p>{checks}</p></article>')
+    experiments_html = (f'<section id="experiments"><h2>{escape(labels["experimentsTitle"])}</h2>'
+                        f'{"".join(experiment_cards)}</section>') if experiment_cards else ''
     values = {'TITLE':escape(data['title']), 'META':escape(data['verifiedAt']+' · '+labels['modes'][data['mode']]), 'OUTCOME':escape(data['outcome']), 'SCOPE':escape(data['scope']), 'COUNT':str(len(data['checks'])), 'METRICS':metrics, 'ROWS':''.join(rows), 'FIGURES':figures_html, 'FIGURE_NAV':f'<a href="#figures">{escape(labels["figuresNav"])}</a>' if cards else '', 'GAPS':f'<section class="panel"><h3>{escape(labels["gapsTitle"])}</h3><ul>{"".join(gaps)}</ul></section>' if gaps else '', 'ENGINEERING':'<ul>'+''.join(f'<li>{escape(x)}</li>' for x in data.get('engineering', []))+'</ul>', 'SOURCES':source_links, 'LANG':escape(labels['lang'])}
     values.update({'L_'+k:escape(v) for k,v in labels.items() if isinstance(v,str)})
     values.update({'S_'+k:escape(v) for k,v in labels['statuses'].items()})
+    values.update({'EXPERIMENTS': experiments_html,
+                   'EXPERIMENT_NAV': f'<a href="#experiments">{escape(labels["experimentsTitle"])}</a>' if experiment_cards else ''})
     template = (ASSETS/'report.html').read_text(encoding='utf-8')
     return re.sub(r'@@([A-Za-z0-9_]+)@@', lambda m:values[m[1]], template), dict(counts)
 

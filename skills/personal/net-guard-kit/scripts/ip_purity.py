@@ -26,6 +26,7 @@ import os
 import re
 import socket
 import ssl
+import shutil
 import subprocess
 import sys
 import time
@@ -270,7 +271,7 @@ def detect_local_proxy_url(proxy_port_override: int | None = None) -> tuple[str 
                 "| Select-Object ProxyEnable,ProxyServer | ConvertTo-Json -Compress"
             )
             proc = subprocess.run(
-                ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps],
+                [shutil.which("pwsh") or shutil.which("powershell") or "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps],
                 capture_output=True,
                 text=True,
                 encoding="utf-8",

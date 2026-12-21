@@ -1,0 +1,28 @@
+{
+  "repository": "https://github.com/mattpocock/skills",
+  "commit": "4ae2317ddb22b046e26455e4f9c9b3aaaf62212d",
+  "source_directory": "skills/productivity/teach",
+  "modified_upstream_files": [
+    "SKILL.md"
+  ],
+  "upstream_sha256": {
+    "SKILL.md": "550482c2d674b085c9043b87bfdc14a8f2ec453c736119e7fcbb1e9332bffeba",
+    "MISSION-FORMAT.md": "8cacbb3c0644d3ae0ea4965564797099401a6930a23f7cf462918576587f2418",
+    "RESOURCES-FORMAT.md": "e9cacf34026e11a8d1c8f9de88abe5bcbf654f4ebdb25cae8c0de0d5f48f44ec",
+    "LEARNING-RECORD-FORMAT.md": "701fa34b6748aa89e6c960ffb815257f481a7d77fb2900f9028f7edf3fdd6052",
+    "GLOSSARY-FORMAT.md": "9b99859ec28437668130d8f2ce5a342938970f8a1ed4fd38c3eab4f4b5fff210"
+  },
+  "personal_entry": "references/personal-adaptation.md",
+  "personal_resources": [
+    "references/explanation-and-review.md",
+    "references/workplace-architecture.md"
+  ],
+  "codex_adapter": {
+    "omitted_frontmatter": [
+      "disable-model-invocation",
+      "argument-hint"
+    ],
+    "invocation_policy": "agents/openai.yaml",
+    "note": "保留现有 Codex 自动调用设置；SKILL.md 除前置信息兼容和个人扩展入口外，与固定版本上游一致。"
+  }
+}

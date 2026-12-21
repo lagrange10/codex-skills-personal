@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>回答对照 · Test Skill</title>
+<style>
+:root{color-scheme:light;--ink:#17243a;--muted:#62748c;--line:#dbe5ef;--blue:#205de6;--soft:#eef5ff}
+*{box-sizing:border-box}body{margin:0;background:#f5f8fc;color:var(--ink);font-family:system-ui,"Microsoft YaHei",sans-serif;font-size:15px;line-height:1.75}
+main{max-width:1380px;margin:auto;padding:32px 30px 56px}h1{font-size:30px;line-height:1.35;margin:10px 0}h2,h3{margin:0;font-size:17px}.eyebrow{color:var(--blue);font-size:12px;font-weight:750;letter-spacing:1px}.intro{color:var(--muted);margin:8px 0 18px}
+.stats{display:flex;gap:9px;flex-wrap:wrap}.pill{border:1px solid var(--line);background:#fff;border-radius:30px;padding:4px 12px;font-size:13px}.note{color:var(--muted);font-size:13px;margin:12px 0 22px}
+.toolbar{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:#ffffffed;border:1px solid var(--line);padding:14px 16px;border-radius:12px;box-shadow:0 4px 16px #192c4b08;backdrop-filter:blur(12px)}
+button,select,input,textarea{font:inherit}button,select,input[type=search]{border:1px solid var(--line);border-radius:7px;padding:7px 11px;background:#fff;color:var(--ink)}button{cursor:pointer}button:hover{border-color:#8aa8ed;background:var(--soft)}button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid #83aaff;outline-offset:2px}input[type=checkbox]{accent-color:var(--blue)}input[type=search]{flex:1;min-width:180px}.toggle{display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer}.primary{background:var(--blue);color:#fff;border-color:var(--blue)}.primary:hover{background:#154bc8;color:#fff}.view-status{color:var(--muted);font-size:13px;margin:16px 0 10px}
+.pair{background:#fff;border:1px solid var(--line);border-radius:14px;overflow:hidden;margin-bottom:25px;box-shadow:0 5px 20px #1d304b04;scroll-margin-top:100px}.pair-head{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:15px 22px;border-bottom:1px solid var(--line);background:#f9fbff}.sample{color:var(--muted);font-size:13px;white-space:nowrap}.question{margin:0;padding:18px 22px;background:var(--soft);border-bottom:1px solid var(--line);white-space:pre-wrap;overflow-wrap:anywhere}.question strong{display:block;color:var(--blue);font-size:12px;margin-bottom:5px}
+.answers{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.answer{min-width:0;padding:18px 24px 22px}.answer+.answer{border-left:1px solid var(--line)}.answer-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;gap:8px}.answer-head h3{font-size:14px}.version{border-radius:5px;background:#edf2f8;padding:1px 7px;font-size:12px;color:var(--muted)}.answer-body{overflow-wrap:anywhere}.answer-body p{margin:0 0 13px}.answer-body p:last-child{margin-bottom:0}.answer-body ul,.answer-body ol{padding-left:22px;margin:8px 0 14px}.answer-body li{padding-left:2px;margin:5px 0}.answer-body h3,.answer-body h4{margin:15px 0 9px}.answer-body code{font-family:ui-monospace,Consolas,monospace;font-size:.9em;background:#eef2f7;border-radius:4px;padding:1px 4px}.answer-body pre{white-space:pre;overflow:auto;padding:13px 14px;background:#f2f5fa;border:1px solid #e1e7ef;border-radius:8px;line-height:1.55;margin:13px 0}.answer-body pre code{background:none;padding:0;font-size:12px}.table-wrap{overflow:auto;margin:12px 0}.answer-body table{width:100%;border-collapse:collapse;font-size:13px}.answer-body th,.answer-body td{border:1px solid var(--line);padding:7px 9px;text-align:left;vertical-align:top}.answer-body th{background:var(--soft)}.answer-body blockquote{margin:12px 0;padding-left:12px;border-left:3px solid #bdd0ed;color:var(--muted)}.raw{white-space:pre-wrap;font-family:ui-monospace,Consolas,monospace;font-size:13px;line-height:1.7}.missing{padding:18px;border:1px dashed #c5cfdc;border-radius:8px;color:var(--muted)}
+.evidence{display:flex;gap:16px;flex-wrap:wrap;padding:12px 22px;border-top:1px solid var(--line);font-size:12px}.evidence a{color:var(--blue)}summary{cursor:pointer}.empty{padding:45px 20px;text-align:center;color:var(--muted)}footer{color:var(--muted);font-size:12px;margin-top:26px}footer p{margin:7px 0}.hidden,[hidden]{display:none!important}
+.change-panel,.observations{background:#fff;border:1px solid var(--line);border-radius:12px;margin-bottom:20px;padding:20px 22px}.change-panel h2,.observations h2{margin-bottom:10px}.change-panel ul,.observations ul{margin:8px 0;padding-left:20px}.change-panel li,.observations li{margin:8px 0}.change-panel details{margin-top:12px;font-size:13px}.prompt-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);border:1px solid var(--line);border-radius:8px;margin-top:12px;overflow:hidden}.prompt-card{min-width:0;padding:16px 20px}.prompt-card+.prompt-card{border-left:1px solid var(--line)}.prompt-card h3{color:var(--blue);margin-bottom:12px}.prompt-card .answer-body{font-size:13px}.prompt-diff{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.75 ui-monospace,Consolas,monospace;padding:14px;border:1px solid var(--line);border-radius:8px;background:#f8fafc}.diff-add{display:block;background:#eaf8ee;color:#186737}.diff-remove{display:block;background:#fff0ef;color:#a2312c}.diff-same{display:block;color:var(--muted)}.section-heading{font-size:20px;margin:26px 0 12px}.column-before{border-left:3px solid #8c9eaf;padding-left:9px}.column-after{border-left:3px solid var(--blue);padding-left:9px}
+@media(max-width:780px){main{padding:21px 14px 36px}h1{font-size:24px}.toolbar{position:static;padding:12px;gap:9px}.answers,.prompt-grid{grid-template-columns:1fr}.answer+.answer,.prompt-card+.prompt-card{border-left:0;border-top:1px solid var(--line)}.answer,.question,.change-panel,.observations{padding:16px}.pair-head{padding:14px 16px}input[type=search]{flex-basis:100%}.primary{margin-left:auto}}
+@media print{body{background:#fff}main{max-width:none;padding:0}.toolbar,.view-status{display:none!important}.pair{box-shadow:none;border-radius:0;break-inside:auto}.pair-head,.question,.answer-head{break-after:avoid}.answer-body pre{white-space:pre-wrap}.answers{grid-template-columns:1fr 1fr}}
+</style>
+</head>
+<body>
+<main>
+  <header><div class="eyebrow">TEST SKILL · 改动与效果</div><h1 id="title"></h1><p class="intro">先看这次提示词改了什么，再看同一个问题在修改前后怎么回答。</p><div class="stats" id="stats"></div><p class="note" id="status-note"></p></header>
+  <section class="change-panel" id="prompt-panel"><h2>本次提示词变化</h2><ul id="change-summary"></ul><details><summary>展开修改前／修改后的完整提示词</summary><div class="prompt-grid" id="prompts"></div></details><details><summary>查看逐行差异（红色删除，绿色新增）</summary><pre class="prompt-diff" id="prompt-diff"></pre></details></section>
+  <section class="observations" id="observation-panel" hidden><h2>从这批回答里看到的效果</h2><p id="takeaway"></p><details><summary>展开这批回答的具体观察</summary><ul id="observations"></ul></details></section>
+  <h2 class="section-heading">同一个问题，修改前／修改后的实际回答</h2>
+  <div class="toolbar" aria-label="对照页设置">
+    <select id="case-filter" aria-label="筛选题目"><option value="">全部题目</option></select>
+    <select id="repeat-filter" aria-label="筛选重复样本"><option value="">全部样本</option></select>
+    <input id="search" type="search" placeholder="搜索问题或回答…" aria-label="搜索问题或回答">
+    <label class="toggle"><input id="raw" type="checkbox">原始 Markdown</label>
+  </div>
+  <p class="view-status" id="view-status" aria-live="polite"></p>
+  <div id="pairs"></div><div class="empty" id="empty" hidden>没有匹配的题目。试试清空搜索或筛选。</div>
+  <footer><p>左侧固定为修改前，右侧固定为修改后。保留原题与原始答复；重复样本可切换，原始记录链接在原机器上打开。</p><p><button id="download-data">下载完整对照数据</button></p></footer>
+</main>
+<script type="application/json" id="comparison-data">__COMPARISON_DATA__</script>
+<script>
+'use strict';
+const data=JSON.parse(document.getElementById('comparison-data').textContent);
+const $=id=>document.getElementById(id);
+const esc=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function inline(text){
+  return text.split(/(`[^`]+`)/g).map(part=>part.startsWith('`')&&part.endsWith('`')?'<code>'+esc(part.slice(1,-1))+'</code>':esc(part).replace(/\*\*([^*]+)\*\*/g,'<strong>$1</strong>').replace(/\*([^*]+)\*/g,'<em>$1</em>')).join('');
+}
+function markdown(text){
+  const lines=text.replace(/\r\n/g,'\n').split('\n');
+  const out=[];
+  let i=0;
+  const tableRow=line=>line.trim().replace(/^\|/,'').replace(/\|$/,'').split('|').map(cell=>cell.trim());
+  const tableDivider=line=>/^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(line);
+  const block=line=>/^\s*```|^#{1,6}\s|^\s*(?:[-*]|\d+\.)\s|^>\s/.test(line);
+  while(i<lines.length){
+    if(!lines[i].trim()){i++;continue}
+    if(/^\s*```/.test(lines[i])){
+      i++;const code=[];while(i<lines.length&&!/^\s*```/.test(lines[i]))code.push(lines[i++]);if(i<lines.length)i++;
+      out.push('<pre><code>'+esc(code.join('\n'))+'</code></pre>');continue;
+    }
+    if(i+1<lines.length&&lines[i].includes('|')&&tableDivider(lines[i+1])){
+      const headers=tableRow(lines[i]);i+=2;const rows=[];while(i<lines.length&&lines[i].trim()&&lines[i].includes('|'))rows.push(tableRow(lines[i++]));
+      out.push('<div class="table-wrap"><table><thead><tr>'+headers.map(cell=>'<th>'+inline(cell)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map(cell=>'<td>'+inline(cell)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>');continue;
+    }
+    const heading=lines[i].match(/^#{1,6}\s+(.+)$/);if(heading){out.push('<h4>'+inline(heading[1])+'</h4>');i++;continue}
+    const list=lines[i].match(/^\s*([-*]|\d+\.)\s+(.+)$/);
+    if(list){const ordered=/\d/.test(list[1]);const items=[];while(i<lines.length){const match=lines[i].match(/^\s*([-*]|\d+\.)\s+(.+)$/);if(!match||/\d/.test(match[1])!==ordered)break;items.push('<li>'+inline(match[2])+'</li>');i++}out.push('<'+(ordered?'ol':'ul')+'>'+items.join('')+'</'+(ordered?'ol':'ul')+'>');continue}
+    if(/^>\s/.test(lines[i])){out.push('<blockquote>'+inline(lines[i++].replace(/^>\s/,''))+'</blockquote>');continue}
+    const paragraph=[lines[i++]];while(i<lines.length&&lines[i].trim()&&!block(lines[i])&&!(i+1<lines.length&&tableDivider(lines[i+1])))paragraph.push(lines[i++]);
+    out.push('<p>'+paragraph.map(inline).join('<br>')+'</p>');
+  }
+  return out.join('');
+}
+function element(tag,className,text){const node=document.createElement(tag);if(className)node.className=className;if(text!==undefined)node.textContent=text;return node}
+function render(){
+  const container=$('pairs');container.replaceChildren();
+  const search=$('search').value.trim().toLowerCase();
+  const pairs=data.pairs.filter(pair=>(!$('case-filter').value||pair.caseId===$('case-filter').value)&&(!$('repeat-filter').value||String(pair.repetition)===$('repeat-filter').value)&&(!search||[pair.title,...pair.questions,...pair.answers.flatMap(a=>a.turns)].join('\n').toLowerCase().includes(search)));
+  for(const pair of pairs){
+    const article=element('article','pair');article.dataset.pairId=pair.id;
+    const head=element('header','pair-head');head.append(element('h2','',pair.title),element('span','sample','第 '+pair.repetition+' 次 · '+pair.questions.length+' 轮对话'));article.append(head);
+    pair.questions.forEach((question,index)=>{
+      const questionNode=element('div','question');questionNode.append(element('strong','','问题 · 第 '+(index+1)+' 轮'),element('span','',question));article.append(questionNode);
+      const answers=element('div','answers');
+      pair.answers.forEach((answer,position)=>{
+        const column=element('section','answer');column.dataset.version=answer.version;const answerHead=element('div','answer-head');answerHead.append(element('h3',answer.version==='before'?'column-before':'column-after',answer.version==='before'?'修改前':'修改后'));column.append(answerHead);
+        const body=element('div','answer-body');
+        if(answer.status!=='completed')body.append(element('div','missing','此侧尚无成功答复，不补写或推测。'));
+        else if($('raw').checked){body.classList.add('raw');body.textContent=answer.turns[index]}
+        else body.innerHTML=markdown(answer.turns[index]);
+        column.append(body);answers.append(column);
+      });article.append(answers);
+    });
+    const evidence=element('div','evidence');pair.answers.forEach(answer=>{if(answer.sourceHref){const link=element('a','',(answer.version==='before'?'修改前':'修改后')+' · 原始答复');link.href=answer.sourceHref;link.target='_blank';link.rel='noopener';evidence.append(link)}});article.append(evidence);container.append(article);
+  }
+  $('empty').hidden=pairs.length>0;updateCount();
+}
+function updateCount(){const visible=document.querySelectorAll('.pair').length;$('view-status').textContent='显示 '+visible+' / '+data.pairs.length+' 组对照 · 左：修改前 / 右：修改后'}
+function download(name,value){const blob=new Blob([JSON.stringify(value,null,2)],{type:'application/json;charset=utf-8'});const url=URL.createObjectURL(blob);const link=element('a');link.href=url;link.download=name;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+$('title').textContent=data.title||'回答对照';document.title=$('title').textContent+' · Test Skill';
+const cases=new Map(data.pairs.map(pair=>[pair.caseId,pair.title]));const repeats=[...new Set(data.pairs.map(pair=>pair.repetition))].sort((a,b)=>a-b);const answerCount=data.pairs.flatMap(p=>p.answers).filter(a=>a.status==='completed').length;
+[cases.size+' 道题',data.pairs.length+' 组对照',answerCount+' 份真实答复',data.model||'相同模型'].forEach(text=>$('stats').append(element('span','pill',text)));$('status-note').textContent=data.statusNote||'同题、同模型，展示两版实际执行的原始回答。';
+cases.forEach((title,id)=>{const option=element('option','',title);option.value=id;$('case-filter').append(option)});repeats.forEach(value=>{const option=element('option','','第 '+value+' 次');option.value=String(value);$('repeat-filter').append(option)});
+if(repeats.length>1)$('repeat-filter').value=String(repeats[0]);
+for(const text of data.changeSummary||[])$('change-summary').append(element('li','',text));
+if(data.prompts){
+  if(!data.changeSummary?.length)$('change-summary').append(element('li','','两版实际提示词已保留，可展开完整正文与逐行差异。'));
+  ['before','after'].forEach(version=>{const card=element('div','prompt-card');card.append(element('h3','',version==='before'?'修改前的提示词':'修改后的提示词'));const body=element('div','answer-body');body.innerHTML=markdown(data.prompts[version].text);card.append(body);$('prompts').append(card)});
+  for(const line of (data.prompts.diff||'').split('\n'))$('prompt-diff').append(element('span',line.startsWith('+')?'diff-add':line.startsWith('-')?'diff-remove':'diff-same',line||' '));
+}else{$('prompt-panel').replaceChildren(element('h2','','本次提示词变化'),element('p','','未提供原始提示词快照，不能据此推测具体改动。'))}
+if(data.observations?.length||data.takeaway){$('observation-panel').hidden=false;$('takeaway').textContent=data.takeaway||'以下是主 Agent 阅读实际回答后得到的具体观察。';for(const text of data.observations||[])$('observations').append(element('li','',text))}
+['case-filter','repeat-filter','raw'].forEach(id=>$(id).addEventListener('change',render));$('search').addEventListener('input',render);
+$('download-data').addEventListener('click',()=>download('comparison-data.json',data));render();
+</script>
+</body>
+</html>

@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>讲解组件参考：同结构对照与事件步骤</title>
+<style>
+:root{color:#213447;background:#fff;font:16px/1.7 system-ui,"Microsoft YaHei",sans-serif}
+*{box-sizing:border-box}body{margin:0}main{max-width:1120px;margin:auto;padding:32px 24px 60px}
+h1{font-size:28px}h2{font-size:22px;margin-top:32px}p{margin:10px 0}.note{color:#526779}
+.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+figure{margin:0;border:1px solid #cbdce8;border-radius:8px;padding:16px}
+figcaption{font-weight:600;margin-bottom:12px;background:#eaf3fa;padding:8px}
+svg{display:block;width:100%;height:auto}svg text{font:16px system-ui,"Microsoft YaHei",sans-serif;fill:#213447}
+rect{fill:#f5f9fc;stroke:#54748e}path{fill:none;stroke:#54748e;stroke-width:2}
+.added{fill:#e4f4e9;stroke:#397951}.removed{fill:#fbe8e8;stroke:#a74848}
+.controls{display:flex;gap:12px;margin:18px 0;flex-wrap:wrap}
+button{font:inherit;padding:8px 16px;border:1px solid #245f8a;border-radius:6px;background:#24689a;color:white;cursor:pointer}
+button:disabled{opacity:.5;cursor:default}:focus-visible{outline:3px solid #88bdeb;outline-offset:3px}
+table{width:100%;border-collapse:collapse}th,td{border:1px solid #cbdce8;padding:12px;text-align:left}th{background:#eaf3fa}
+.active{background:#fff2c9}#step-description{min-height:3.5em}.static{border-left:4px solid #24689a;padding-left:16px}
+</style>
+</head>
+<body><main>
+<h1>先看关系怎样变，再推演事件顺序</h1>
+<p class="note">原创通用教学示例；节点、事件与数字均为构造条件，不对应实际项目，不是业务运行或性能证据。可选取有帮助的组件，不必套用整页。</p>
+<h2 id="comparison">同结构对照：写入规则有了唯一归属</h2>
+<p>主张：两个入口改为请求同一规则，再由规则写入数据。前后节点位置与箭头方向一致；浅红“−”标识移走的职责，浅绿“+”标识新增归属。</p>
+<div class="pair">
+<figure>
+<figcaption>图 1 · 调整前：入口各自判断并写入</figcaption>
+<svg viewBox="0 0 480 260" role="img" aria-labelledby="before-title before-desc">
+<title id="before-title">调整前的写入职责</title><desc id="before-desc">入口甲与入口乙分别检查并写入数据；中央虚线框是职责注记，不是共享对象。</desc>
+<defs><marker id="arrow-before" markerWidth="9" markerHeight="9" refX="8" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8"/></marker></defs>
+<rect x="12" y="15" width="150" height="54" rx="6"/><text x="87" y="48" text-anchor="middle">入口甲</text>
+<rect x="318" y="15" width="150" height="54" rx="6"/><text x="393" y="48" text-anchor="middle">入口乙</text>
+<rect class="removed" x="145" y="102" width="190" height="54" rx="6" stroke-dasharray="5 4"/><text x="240" y="135" text-anchor="middle">− 入口各自持有规则</text>
+<rect x="145" y="202" width="190" height="44" rx="6"/><text x="240" y="230" text-anchor="middle">共享数据</text>
+<path d="M87,69 L87,224 L145,224" marker-end="url(#arrow-before)"/><text x="96" y="180">检查并写入</text>
+<path d="M393,69 L393,224 L335,224" marker-end="url(#arrow-before)"/><text x="303" y="180">检查并写入</text>
+</svg>
+</figure>
+<figure>
+<figcaption>图 2 · 调整后：统一规则负责写入</figcaption>
+<svg viewBox="0 0 480 260" role="img" aria-labelledby="after-title after-desc">
+<title id="after-title">调整后的写入职责</title><desc id="after-desc">两个入口请求统一规则，规则完成检查后写入共享数据。</desc>
+<defs><marker id="arrow-after" markerWidth="9" markerHeight="9" refX="8" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8"/></marker></defs>
+<rect x="12" y="15" width="150" height="54" rx="6"/><text x="87" y="48" text-anchor="middle">入口甲</text>
+<rect x="318" y="15" width="150" height="54" rx="6"/><text x="393" y="48" text-anchor="middle">入口乙</text>
+<rect class="added" x="145" y="102" width="190" height="54" rx="6"/><text x="240" y="135" text-anchor="middle">+ 统一规则</text>
+<rect x="145" y="202" width="190" height="44" rx="6"/><text x="240" y="230" text-anchor="middle">共享数据</text>
+<path d="M87,69 L87,129 L145,129" marker-end="url(#arrow-after)"/><text x="23" y="96">请求</text>
+<path d="M393,69 L393,129 L335,129" marker-end="url(#arrow-after)"/><text x="406" y="96">请求</text>
+<path d="M240,156 L240,202" marker-end="url(#arrow-after)"/><text x="250" y="183">检查并写入</text>
+</svg>
+</figure>
+</div>
+<p class="static">最终信息：入口不再各自修改数据；规则变化集中到同一处。图 1 的虚线框只是入口职责的注记。代价是统一规则承担更多职责，仍需明确其边界。这是构造示例的结构解释，不表示任何真实源码已如此修改。</p>
+<h2 id="sequence">事件演示：旧回包为什么需要版本判断</h2>
+<p>主张：请求发出后本地发生新变化，旧回包应先比较版本，再决定能否覆盖。表格始终保留完整事件与最终结果；按钮只帮助逐步阅读。</p>
+<div class="controls">
+<button id="previous" type="button" disabled>上一步</button>
+<button id="next" type="button">下一步</button>
+<button id="reset" type="button">重置</button>
+</div>
+<p id="step-description" role="status" aria-live="polite">步骤 0 / 3：初始状态，本地版本为 0。</p>
+<table>
+<thead><tr><th>步骤</th><th>事件</th><th>本地版本</th><th>处理说明</th></tr></thead>
+<tbody>
+<tr data-step="0" class="active" aria-current="step"><td>0</td><td>初始状态</td><td>0</td><td>尚未请求</td></tr>
+<tr data-step="1"><td>1</td><td>发出读取请求</td><td>0</td><td>记录请求发出时的版本 0</td></tr>
+<tr data-step="2"><td>2</td><td>本地新增一条记录</td><td>1</td><td>本地状态比请求更新</td></tr>
+<tr data-step="3"><td>3</td><td>旧读取回包到达</td><td>1</td><td>请求版本 0 ≠ 本地版本 1，不覆盖新状态</td></tr>
+</tbody></table>
+<p class="static">最终结果：本例保留版本 1 的本地状态。实际业务是否采用该策略，必须对照源码、协议及运行记录；此演示没有发出网络请求。</p>
+</main>
+<script>
+const state = { step: 0 };
+const descriptions = [
+  '初始状态，本地版本为 0。',
+  '发出读取请求，记录请求版本 0。',
+  '本地新增记录，版本变为 1。',
+  '回包版本 0 与当前版本 1 不同，保留新状态。'
+];
+function render() {
+  document.querySelectorAll('[data-step]').forEach(row => {
+    const current = Number(row.dataset.step) === state.step;
+    row.classList.toggle('active', current);
+    if (current) row.setAttribute('aria-current', 'step'); else row.removeAttribute('aria-current');
+  });
+  document.getElementById('step-description').textContent = `步骤 ${state.step} / 3：${descriptions[state.step]}`;
+  document.getElementById('previous').disabled = state.step === 0;
+  document.getElementById('next').disabled = state.step === descriptions.length - 1;
+}
+document.getElementById('previous').addEventListener('click', () => { state.step = Math.max(0, state.step - 1); render(); });
+document.getElementById('next').addEventListener('click', () => { state.step = Math.min(descriptions.length - 1, state.step + 1); render(); });
+document.getElementById('reset').addEventListener('click', () => { state.step = 0; render(); });
+render();
+</script>
+</body></html>

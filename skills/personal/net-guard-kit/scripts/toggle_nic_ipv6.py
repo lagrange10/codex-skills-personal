@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
 import subprocess
 import sys
 from typing import Any
@@ -24,7 +25,7 @@ VIRTUAL_KEYWORDS = ("clash", "mihomo", "wintun", "tun", "vmware", "vethernet", "
 
 def run_ps(script: str, timeout: int = 15) -> tuple[int, str, str]:
     proc = subprocess.run(
-        ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script],
+        [shutil.which("pwsh") or shutil.which("powershell") or "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script],
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -87,7 +88,7 @@ def apply_ipv6_change(target_names: list[str], enable: bool) -> int:
     print("当前非管理员权限，即将弹出 Windows UAC 授权窗口，请点击「是」确认...")
     escaped_cmd = cmd.replace('"', '`"')
     elevate_ps = (
-        f'$p = Start-Process powershell -ArgumentList "-NoProfile","-ExecutionPolicy","Bypass","-Command","{escaped_cmd}" '
+        f'$p = Start-Process -FilePath (Get-Process -Id $PID).Path -ArgumentList "-NoProfile","-ExecutionPolicy","Bypass","-Command","{escaped_cmd}" '
         "-Verb RunAs -PassThru -Wait; Write-Output $p.ExitCode"
     )
     rc, out, err = run_ps(elevate_ps, timeout=120)

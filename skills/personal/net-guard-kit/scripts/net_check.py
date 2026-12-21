@@ -23,6 +23,7 @@ import os
 import re
 import socket
 import ssl
+import shutil
 import subprocess
 import tempfile
 import sys
@@ -275,7 +276,7 @@ def run_ps_json(
         run_kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
     try:
         proc = subprocess.run(
-            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encoded],
+            [shutil.which("pwsh") or shutil.which("powershell") or "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encoded],
             **run_kwargs,
         )
     except subprocess.TimeoutExpired:

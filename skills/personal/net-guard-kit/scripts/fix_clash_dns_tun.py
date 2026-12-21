@@ -402,7 +402,7 @@ def find_clash_executable() -> Path | None:
     )
     try:
         p = subprocess.run(
-            ["powershell", "-NoProfile", "-Command", ps],
+            [shutil.which("pwsh") or shutil.which("powershell") or "powershell", "-NoProfile", "-Command", ps],
             capture_output=True,
             text=True,
             encoding="utf-8",

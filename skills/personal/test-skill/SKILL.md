@@ -6,18 +6,18 @@ license: Apache-2.0
 
 # Test Skill
 
-本 Skill 是 [Anthropic skill-creator](https://github.com/anthropics/skills/blob/8a1541c4a3ffa5a20a5a91de0dcf3f0bab1d1ef4/skills/skill-creator/SKILL.md) 评测流程的 Codex 入口。上游文件按固定 commit 原样保存在 references/upstream/，未改写；版权与许可见 LICENSE.txt。
+本 Skill 是 [Anthropic skill-creator](https://github.com/anthropics/skills/blob/8a1541c4a3ffa5a20a5a91de0dcf3f0bab1d1ef4/skills/skill-creator/SKILL.md) 评测流程的 Codex 入口。上游原文保存在 references/upstream/，保持字节不变；版权与许可见 LICENSE.txt。本入口只负责评测，默认沿用上游的执行、查看结果、收集反馈和迭代流程。
 
-## 读取顺序
+## 阅读顺序
 
-1. 阅读 [上游 skill-creator 原文](references/upstream/skill-creator-original.md)中的 Running and evaluating test cases、Improving the skill、Advanced: Blind comparison。创建、打包 Skill 等其他章节仅在用户要求时读取。
-2. 评分时阅读[上游 grader 原文](references/upstream/grader.md)；分析多轮结果时阅读[上游 analyzer 原文](references/upstream/analyzer.md)；比较两个版本时再阅读[上游 comparator 原文](references/upstream/comparator.md)。需要兼容上游 JSON 时参考[原始 schema](references/upstream/schemas.md)。
-3. 阅读 [Codex 适配差异](references/evaluation.md)。仅在列出的冲突处以适配差异为准；其余沿用上游流程，不凭记忆重述上游步骤。
+1. 阅读[上游原文](references/upstream/skill-creator-original.md)中的 Running and evaluating test cases、Improving the skill；需要严格盲比时再读 Advanced: Blind comparison。
+2. 阅读 [Codex 必要适配与特殊说明](references/evaluation.md)。仅在列出的环境差异和用户约定处作调整，其余沿用上游。
+3. 评分、分析或盲比时，按需读取上游 [grader](references/upstream/grader.md)、[analyzer](references/upstream/analyzer.md)、[comparator](references/upstream/comparator.md)；需要兼容上游 JSON 时再查 [schema](references/upstream/schemas.md)。
 
-## 任务边界
+## 运行与交付约定
 
-先确定用户原始任务、被测 Skill 版本和必要素材。Skill 的触发、执行步骤、工具路由或输出行为变化时，按上游流程做全新执行；只有评分解释变化且原始证据完整时，才按适配差异重判旧证据。格式、引用或多平台一致性等静态检查不能代替行为评测。
-
-版本对比默认由主 Agent 协调并本人 review；子 Agent 1 测修改前基线，子 Agent 2 测修改后版本，两者均从无既有对话开始。先封存旧版、原创测试题与验收标准，再修改被测版本；两边执行相同题目。测试题不得复述被测提示词的示例、换词套用其情境，或直接提示预期风格与答案。执行 Agent 不接收评分标准、修改理由或另一边的结果。
-
-Skill 效果测试优先依靠正常发现机制；AGENTS.md 等原地规则修改可先完成改前测试，再启动全新 Agent 做改后测试，保存实际加载版本证据。主 Agent 收集实际产物后 review，区分规则加载、任务效果与主观偏好。具体原创性检查、调度和隔离限制见 [Codex 适配差异](references/evaluation.md)；未实际运行时不声称已验证。
+- 先确定真实任务、被测版本与必要素材。对比使用同一任务和等价起点，各组按自己的 Skill 执行；共享材料和必要能力由主 Agent 按特殊说明设计。
+- 每个新批次、候选变体或重跑，在首次实际请求前展示相对上次的关键 prompt 改动和完整 diff 链接，说明两版身份与全局提示词是否修改。原样重跑写明“新增修改 0”；已有授权继续有效，不新增审批。
+- 遵守用户指定的尝试次数；实际启动及预检失败计入，达到上限后停止并汇总，不自行重置预算。
+- 保存实际任务、使用的版本、执行记录和原始产物。静态检查、规则注入、Skill 自主发现和真实任务完成分别按证据说明；未运行或受阻的部分如实标明。
+- 两版已有真实输出后，默认交付离线 HTML，展示本次改动、完整两版提示词及逐行差异，以及同题原始结果；主 Agent 说明实际观察，不要求用户承担评分。已有生成工具与数据格式见[改动与回答对照页](references/manual-comparison.md)，需要时再读。用户明确要求检查时，完成已授权动作后在当前对话收集反馈。

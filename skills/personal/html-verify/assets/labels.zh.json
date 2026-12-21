@@ -1,8 +1,11 @@
 {
   "lang": "zh-CN",
+  "experimentsTitle": "实验组与各组目的",
+  "purposeLabel": "为什么做", "methodLabel": "如何验证", "criterionLabel": "通过标准",
+  "resultLabel": "结论", "decisionLabel": "对方案的影响",
   "statuses": {"PASS": "通过", "FAIL": "未通过", "WARN": "未闭合", "DEFERRED": "暂缓", "NA": "不适用"},
   "modes": {"dynamic": "实际运行验收", "static": "代码检查", "mixed": "运行与代码检查"},
-  "acLabel": "AC", "checkTitle": "验收点", "resultLabel": "结论",
+  "acLabel": "AC", "checkTitle": "验收点",
   "operationColumn": "本次实际操作序列", "conclusionColumn": "这次证明了什么，还差什么",
   "expand": "展开实际操作", "staticNote": "代码已检查，运行未验",
   "checksTitle": "项验收，一眼看完成度",
