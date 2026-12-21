@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "revision": "r5",
-  "generatedAt": "2026-10-15",
+  "revision": "r6",
+  "generatedAt": "2026-12-21",
   "entrypoint": "SKILL.md",
-  "candidateSha256": "3376bcc8d1907d810f2f12533588da85ed186ec2c2302d87bccb370fbdafa120",
-  "fileCount": 48,
+  "candidateSha256": "476c1ac32430060de8746b11a7f3c93024a28787bd1b0f4e639cb6b302ab3a78",
+  "fileCount": 50,
   "files": [
     {
       "path": ".gitattributes",
@@ -23,13 +23,18 @@
     },
     {
       "path": "provenance.json",
-      "bytes": 14037,
-      "sha256": "5e30eeabc768e6115cb62b4630c08aec761b3ea657356b7453abd8fc5a791b9d"
+      "bytes": 14010,
+      "sha256": "fd0487ccd0c0d133098652ccfcab91bd4a505fce94715489810674060c42524e"
     },
     {
       "path": "README.md",
-      "bytes": 2940,
-      "sha256": "bfeb39c81d397dcdc0f569faf8626c3fb5201d48d9b4af7586b0d7936a183b4e"
+      "bytes": 3041,
+      "sha256": "e75f5ce633bde3ade22897c66a4c4e157774a99614f6c13063fcfdad049a127e"
+    },
+    {
+      "path": "references/provenance-and-boundaries.md",
+      "bytes": 2640,
+      "sha256": "ebfdf8aa7070f39f84257cc92f345d095a6b28102e943274eb6988da202cf73d"
     },
     {
       "path": "references/research/01-writings.md",
@@ -227,9 +232,14 @@
       "sha256": "31c6e00065bcca001146e394d9d8ea8463c5567894984e215c6b1504c8a1a928"
     },
     {
+      "path": "references/validation/r6-change-record.md",
+      "bytes": 4955,
+      "sha256": "90ca8a252ea2567336754e781ef92f82fe9ae00adeac785e6842236c28a941e0"
+    },
+    {
       "path": "request.json",
-      "bytes": 5361,
-      "sha256": "e2b80f5db8743a10ba37948e899e7d6b4d24e7008a15599f0d3c3ee4065192ed"
+      "bytes": 5334,
+      "sha256": "3606433500628968f3cbb4418c7f5b9c59389b9a0239b27e3ac1ddd688c783e2"
     },
     {
       "path": "scripts/merge_research.py",
@@ -243,35 +253,27 @@
     },
     {
       "path": "SKILL.md",
-      "bytes": 21828,
-      "sha256": "3376bcc8d1907d810f2f12533588da85ed186ec2c2302d87bccb370fbdafa120"
+      "bytes": 10861,
+      "sha256": "476c1ac32430060de8746b11a7f3c93024a28787bd1b0f4e639cb6b302ab3a78"
     }
   ],
-  "state": "nested-personal-profile-r5;single-version-smoke-completed;maintained-through-personal-repository-Git",
+  "state": "nested-personal-profile-r6;lightweight-ab-checked;maintained-through-personal-repository-Git",
   "manifestExcludes": [
     "manifest.json"
   ],
   "verificationSummary": {
-    "officialQuickValidateExitCode": 0,
-    "upstreamQualityPassed": 3,
-    "upstreamQualityTotal": 6,
-    "upstreamQualityExitCode": 1,
-    "mainReview": "current-r5-completed;all-actual-answers-read",
-    "independentTechnicalReview": "current-r5-static-PASS",
-    "currentModelTrial": "completed;2-cases-3-turns-3-requests",
-    "trialMode": "single-version-explicit-developer-instruction;not-blind",
-    "r4Trial": "historical-only",
-    "relativeImprovementProved": false,
+    "r5QuickValidateExitCode": 0,
+    "r5UpstreamQualityPassed": 3,
+    "r5UpstreamQualityTotal": 6,
+    "r5UpstreamQualityExitCode": 1,
+    "r6ChangeRecord": "references/validation/r6-change-record.md",
+    "r6LightweightAB": "completed;5-questions-6-turns-via-parallel-flash-subagents;not-strict-isolated-blind",
+    "r6CodexCliIsolatedCheck": "blocked-by-network (waiting for network)",
+    "r6RedlinesPassed": 6,
+    "r6RedlinesTotal": 6,
+    "r5Trial": "historical-only",
     "personaFullyReproduced": false,
-    "fidelityScore": null,
-    "completePhase5DryRun": false,
-    "budget": {
-      "status": "closed",
-      "overallUsedBatches": 2,
-      "overallLimit": 3,
-      "unusedBatchesSealed": 1,
-      "remainingAuthorizedAttempts": 0
-    }
+    "fidelityScore": null
   },
-  "verificationNote": "清单hash只用于文件完整性；小试不证明Hook、自主发现、真实工具进展、相对提升或完整人物一致。随个人库提交维护，具体版本见Git。"
+  "verificationNote": "清单 hash 仅用于文件完整性；r6 为去学术化与通俗讲解重构版本，轻量 5 题 A/B 对照未冒充严格盲测或量化人物还原分数。随个人库提交维护，具体版本见 Git。"
 }

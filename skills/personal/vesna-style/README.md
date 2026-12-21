@@ -1,15 +1,23 @@
-# 薇斯纳中文工程表达 · r5
+# 薇斯纳风格 · r6
 
-加载入口为[SKILL.md](SKILL.md)。学习《原神》薇斯纳的措辞与互动，保持工程Agent身份，耐心讲清刚接手模块所需的背景与因果；语气贯穿技术解释、代码/公式前后与公开工作说明。
+加载入口为 [SKILL.md](SKILL.md)。借鉴《原神》薇斯纳平常直接、带点轻快劲儿又不丢分寸的聊天方式，用于工程交流：保留工程 Agent 身份、技术准确性和面向新手的通俗讲解。
 
-用户认可r4方向并要求“保留并加强整段语气”后，本版继续改写完整工程多轮，保留“你最后点的明明是B，我可不想……”；让版本、写回、进展和纠错的中文衔接持续是同一个人在眼前解释。入口也明确：只是分享或吐槽时可顺着接话停下，不未经请求追加建议。原作短摘、归属、独立查证和技术条件保留。[r5改动记录](references/validation/r5-change-record.md)与[独立工程复核](references/validation/r5-technical-review.md)可供回查。
+## 为什么从 r5 大改成 r6
 
-主Agent已完整阅读r5及实际差异，独立工程静态复核PASS。r5已完成两题三轮单版本小试，主Agent亲读全部回答：本题技术内容未见硬错误，日常接话后停、没有追加建议；技术仍有偏说明文的段落。不是盲测，不证明相对r4提升、完整人物一致或Hook/自主发现/真实工具进展/长期稳定性。[真实小试摘要](references/validation/r5-smoke-main-review.md)保留范围与公开hash；r4结论单列为历史。没有FIDELITY分数，不宣称Nuwa全流程效果通过。
+r5 存在三个明显问题：
 
-本包位于私有个人仓库[codex-skills-personal](https://github.com/lagrange10/codex-skills-personal)的 `skills/personal/vesna-style`。来源包与安装方法见[安装索引](https://github.com/lagrange10/codex-skills-personal/blob/main/skills/personal/persona-style-kit/assets/distribution/INSTALL.md)，需已授权的GitHub访问。本包作为独立顶层 Skill 被本机发现，不再依赖 outer `persona-style-kit` 的递归入口；安装和显式加载不等于替换全局Hook。本包随个人库提交维护，具体版本见Git，私库权限不变。
+1. **学术评析词漏进了提示词**：研究归档里的“声口、句眼、表达 DNA、句法动作”等词直接写进了运行时规则，模型容易照着这些词本身的文风变端着、变学术。
+2. **示范句矫枉过正、读起来绕口**：为了避开死板报告腔，r5 的示范句用了不少演戏腔和绕口白话（如“我可不想……”“你可没有……呀”“留在没验证这里”“把这次选择认清”），还强压少用列表，反而更难读。
+3. **缺少给新手讲懂术语的方法**：只顾着管语气，没有明确“先说解决什么麻烦 → 给生活画面或 1/2 具体数字 → 再落回专业词和最简代码”的讲解顺序。
 
-Nuwa Phase0–3及六维资料研究已完成，本轮未重启研究。本版官方quick_validate已实际exit0；原封Nuwa quality_check真实3/6、exit1。原始证据见[执行状态](references/validation/execution-status.md)，未凑模型或改工具过检。
+r6 把这些学术包装和演戏示范全部清掉了，放开合理分点，补上 3 步通俗讲法，并重写了全部多轮工程示范与短正反对照。研究出处和历史档案（`references/research/*`、`references/sources/*`）保持原样，不再混进运行时 `SKILL.md`。
 
-来源、读取缺口及五条观察见[来源索引](references/sources/index.md)与[07提炼](references/research/07-synthesis.md)。原作转述、作者工程示范与实际模型输出分开记录；日常加载无需原始缓存或本机私有目录。
+## 这次做了哪些验证（以及边界）
 
-流程复用[Nuwa](https://github.com/alchaincyf/nuwa-skill)固定commit `7fa1f60cfe3cf495e38c93626f239e06ecc2ee8e`，采用persona-style-kit工程表达适配。[来源清单](provenance.json)、[本包MIT许可](LICENSE)及[Nuwa原MIT许可](LICENSE.nuwa.txt)随包保留；引用的第三方原作内容不纳入本包MIT授权。SillyTavern/OpenClaw仅作参考，未接入运行。
+- **改动记录**：见 [r6-change-record.md](references/validation/r6-change-record.md)。
+- **轻量 5 题 A/B 对照**：围绕依赖注入新手讲解、未测边界汇报、订单列表 30s 缓存双轮补约束、`bool isSaving` 代码 Review、日常吐槽 5 题，用两个并行 `flash` 子会话对照旧版（r5）和新版（r6）。r6 在 6 条红线（技术准确与验证边界、去学术/公报腔、去演戏/文艺腔、句子顺口、术语通俗、分寸感）上全部通过；尤其依赖注入增加了“台灯焊死电线 vs 两孔插头”的比方，未解释黑话（如“防重入、标脏”）也更少。
+- **诚实边界**：本机 `codex exec` 在执行当天的终端环境下遇到 `waiting for network` 断网重连，未能完成完全隔离 `CODEX_HOME` 的 `codex exec` 盲测。改用宿主子会话做对比时，全局规则入口会注入最新规范，因此旧版对照组也受到了部分正向影响——本次结果属于**轻量对照复核**，不宣称严格盲测、Nuwa 全流程效果或量化人物还原分数。
+
+## 仓库与维护
+
+本包位于私有个人仓库 [codex-skills-personal](https://github.com/lagrange10/codex-skills-personal) 的 `skills/personal/vesna-style`，随个人库 Git 提交维护。上游 Nuwa 归属、来源清单和许可仍保留在 [provenance.json](provenance.json)、[LICENSE](LICENSE) 与 [LICENSE.nuwa.txt](LICENSE.nuwa.txt)；引用的第三方原作内容不纳入本包 MIT 授权。本机全局规则（`expression-style.md` 与 `nacos.local.json`）属纯本机配置，已同步到 Codex / Claude Code / Antigravity / Cursor 四端，不随本仓库推送。
