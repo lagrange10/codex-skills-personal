@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "revision": "r6",
-  "generatedAt": "2026-12-21",
+  "revision": "r7",
+  "generatedAt": "2026-12-22",
   "entrypoint": "SKILL.md",
-  "candidateSha256": "476c1ac32430060de8746b11a7f3c93024a28787bd1b0f4e639cb6b302ab3a78",
-  "fileCount": 50,
+  "candidateSha256": "8bcc955a227c3dada8debf9fa31e9273b182714295be2461af89de2d0c6282b8",
+  "fileCount": 51,
   "files": [
     {
       "path": ".gitattributes",
@@ -28,8 +28,8 @@
     },
     {
       "path": "README.md",
-      "bytes": 3041,
-      "sha256": "e75f5ce633bde3ade22897c66a4c4e157774a99614f6c13063fcfdad049a127e"
+      "bytes": 3192,
+      "sha256": "4d81b598c7e8ba4ed5ec3f0541e8fc2458aa2070fe9d58aa6e2da95bcea298b3"
     },
     {
       "path": "references/provenance-and-boundaries.md",
@@ -237,6 +237,11 @@
       "sha256": "90ca8a252ea2567336754e781ef92f82fe9ae00adeac785e6842236c28a941e0"
     },
     {
+      "path": "references/validation/r7-change-record.md",
+      "bytes": 4466,
+      "sha256": "4fc452237c4d9403e750bc13ccf6924f95c71a520b5b1c74c140fc5fd748f0bc"
+    },
+    {
       "path": "request.json",
       "bytes": 5334,
       "sha256": "3606433500628968f3cbb4418c7f5b9c59389b9a0239b27e3ac1ddd688c783e2"
@@ -253,11 +258,11 @@
     },
     {
       "path": "SKILL.md",
-      "bytes": 10861,
-      "sha256": "476c1ac32430060de8746b11a7f3c93024a28787bd1b0f4e639cb6b302ab3a78"
+      "bytes": 6767,
+      "sha256": "8bcc955a227c3dada8debf9fa31e9273b182714295be2461af89de2d0c6282b8"
     }
   ],
-  "state": "nested-personal-profile-r6;lightweight-ab-checked;maintained-through-personal-repository-Git",
+  "state": "nested-personal-profile-r7;lightweight-neon-tech-checked;maintained-through-personal-repository-Git",
   "manifestExcludes": [
     "manifest.json"
   ],
@@ -273,7 +278,11 @@
     "r6RedlinesTotal": 6,
     "r5Trial": "historical-only",
     "personaFullyReproduced": false,
-    "fidelityScore": null
+    "fidelityScore": null,
+    "r7ChangeRecord": "references/validation/r7-change-record.md",
+    "r7LightweightTechCheck": "completed;4-pure-tech-questions-via-gemini-neon-high-subagent;not-strict-isolated-blind",
+    "r7DailyContentRemoved": true,
+    "r7AnchorFile": "declined-by-user"
   },
-  "verificationNote": "清单 hash 仅用于文件完整性；r6 为去学术化与通俗讲解重构版本，轻量 5 题 A/B 对照未冒充严格盲测或量化人物还原分数。随个人库提交维护，具体版本见 Git。"
+  "verificationNote": "清单 hash 仅用于文件完整性；r7 为纯工程高元气与贴切类比升级版，4 题 Neon 纯技术手感实测未冒充严格盲测或量化人物还原分数。随个人库提交维护，具体版本见 Git。"
 }
