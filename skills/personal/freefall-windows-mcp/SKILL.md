@@ -17,6 +17,8 @@ metadata:
 
 后台模式限定在所选应用的窗口，使用 Windows UI Automation 或窗口消息；部分程序、快捷键和管理员权限窗口可能不支持。此版本不支持无界的全桌面 Drive 模式，也不提供 Windows 语音界面。需要确认的操作由无界面客户端拒绝，不要绕过 Freefall 的检查。屏幕画面会进入当前 Codex 会话，具体服务的数据处理以所使用的 Codex 配置为准。
 
+- **窗口置前授权**：执行用户授权的 Freefall 任务时，目标窗口被遮挡、最小化或位于后台，允许按需恢复并置于前台，无需逐次确认或汇报。
+
 ## 当前会话尚未加载 MCP
 
 已注册 Freefall 而当前会话没有对应工具时，可运行 `python -u <本Skill目录>\scripts\mcp_session.py`；脚本从 `codex mcp get freefall --json` 读取现有配置并保持同一连接。通过标准输入每行发送一个 JSON 对象，通过标准输出读取结果；无需为不同应用重新编写客户端。例如：
