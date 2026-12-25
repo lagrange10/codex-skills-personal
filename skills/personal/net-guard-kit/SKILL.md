@@ -94,6 +94,14 @@ description: Windows 代理与 TUN 模式防“送中”网络环境体检、当
    python "<skill-dir>\scripts\net_diff.py" "$env:TEMP\net_before.json" "$env:TEMP\net_after.json"
    ```
 
+## 代理环境下 DNSBL 与双端 IPv6 补充核查
+
+- 若公司/本机网络拦截直连 DoH，导致 `ip_purity.py` 出现 `DNSBL 黑名单: 通过 0/7，异常 7`（全超时），**不要误判为“全部干净”**；可显式经目标 HTTP 代理查 Cloudflare DoH，返回 `Status: 3`（NXDOMAIN）才算未命中：
+  ```powershell
+  curl.exe -s -m 8 -x 'http://<proxy-host>:<port>' -H 'accept: application/dns-json' 'https://cloudflare-dns.com/dns-query?name=<rev-ip>.<dnsbl>&type=A'
+  ```
+- 评估多端（电脑 + 手机）代理出口时，不能只看总分和 `loc=JP`；同为 `65/100` 的机房节点，仍须核对 `RDAP 维护标识`（例如含 `lir-hk-*` 香港 LIR 的节点在严风控 AI 服务上风险更高）并注意 IPv6 默认跳过 DNSBL；手机端经仅出站 IPv6 的 `tun0` 代理时，`curl -4` 也可能返回 IPv6 地址。
+
 ## 安全与边界
 
 - **严格脱敏**：绝不读取或输出 Clash 的 `secret`、订阅链接、节点服务器地址或代理密码；代理环境变量含凭据时自动脱敏。

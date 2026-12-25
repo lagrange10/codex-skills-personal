@@ -17,7 +17,12 @@ metadata:
 
 后台模式限定在所选应用的窗口，使用 Windows UI Automation 或窗口消息；部分程序、快捷键和管理员权限窗口可能不支持。此版本不支持无界的全桌面 Drive 模式，也不提供 Windows 语音界面。需要确认的操作由无界面客户端拒绝，不要绕过 Freefall 的检查。屏幕画面会进入当前 Codex 会话，具体服务的数据处理以所使用的 Codex 配置为准。
 
+## 已验证的 Windows 后台模式限制
+
+- **多屏捕获**：未命中 `brief-adapter` 专用 `app` 时，默认 `freefall-windows.exe` 只捕获主屏；目标窗口位于副屏（如 `X >= 1920`）会报 `no screen frame`，窗口最小化/藏托盘会报 `no visible window`。
 - **窗口置前授权**：执行用户授权的 Freefall 任务时，目标窗口被遮挡、最小化或位于后台，允许按需恢复并置于前台，无需逐次确认或汇报。
+- **遮挡拦截**：`background` 模式通过 `WindowFromPoint` 校验目标是否被其他窗口遮挡；遮挡时点击会返回 `off_target_window`，须先置前或避开遮挡（不要盲改坐标）。
+- **Qt / 微信 4.x（`Weixin.exe` / `Qt51514QWindowIcon`）**：移至主屏且置前后可正常截图，但实测会忽略 `PostMessageW` 合成点击（工具返回 `ok` 而界面不切换），且 UIA 树无 `ListItem`。遇此现象应立即停止连点或盲发快捷键，向用户说明后决定是否改用前台操作或手动处理。
 
 ## 当前会话尚未加载 MCP
 
