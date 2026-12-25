@@ -25,11 +25,17 @@ def _load_memorylog_defaults(repo_root: Path) -> tuple[str, int]:
     if local_cfg.is_file():
         try:
             data = json.loads(local_cfg.read_text(encoding="utf-8-sig"))
-            hcfg = (data.get("hooks") or {}).get("memorylog") or {}
-            if not os.environ.get("MEMORYLOG_ROOT") and hcfg.get("memoryRoot"):
-                memory_root = str(hcfg["memoryRoot"])
-            if not os.environ.get("MEMORYLOG_MAX_LINES") and hcfg.get("maxLines"):
-                max_lines = int(hcfg["maxLines"])
+            opts: dict[str, object] = {}
+            for entry in data.get("managedHooks") or []:
+                if isinstance(entry, dict) and entry.get("id") == "memorylog":
+                    raw_opts = entry.get("options")
+                    if isinstance(raw_opts, dict):
+                        opts = raw_opts
+                    break
+            if not os.environ.get("MEMORYLOG_ROOT") and opts.get("memoryRoot"):
+                memory_root = str(opts["memoryRoot"])
+            if not os.environ.get("MEMORYLOG_MAX_LINES") and opts.get("maxLines"):
+                max_lines = int(opts["maxLines"])
         except Exception:
             pass
     return memory_root, max_lines
