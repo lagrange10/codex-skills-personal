@@ -10,11 +10,11 @@
   "properties": {
     "new_milestone_markdown": {
       "type": "string",
-      "description": "Bullet list of causal capsules for the new stage only (do NOT include the '### [阶段 N]' heading). Each bullet follows: '- [已采纳|已证伪|已搁置|待验证] 尝试/假设 -> 现象/结果 -> 放弃原因或启发'"
+      "description": "Concise natural-language Markdown summary of what happened in this stage only—key progress, dead ends ruled out, and why decisions were made (do NOT include the '### [阶段 N]' heading; no rigid tag template)."
     },
     "updated_truth_panel_markdown": {
       "type": "string",
-      "description": "Complete pruned markdown body under the bottom truth panel heading (do NOT include the '## 【当前生效真相面板】...' heading), keeping the 5 bullets: 当前目标, 已锁定决策与硬约束, 已排雷/禁止回退事项, 关键文件/上下文锚点, 下一步待办."
+      "description": "Concise natural-language Markdown of the current effective state after pruning overturned plans—covering current goal, settled decisions/constraints, key file/ticket anchors, and next step only as applicable (do NOT include the '## 【当前生效真相面板】...' heading; omit empty boilerplate)."
     }
   }
 }

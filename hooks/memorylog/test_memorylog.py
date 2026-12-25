@@ -171,7 +171,46 @@ class MemoryLogTests(unittest.TestCase):
             paths = core.session_paths(mem_root, "codex", str(base), "err-sess")
             self.assertIn("支付回调超时", paths["log"].read_text(encoding="utf-8"))
 
-    def test_antigravity_stop_and_checkpoint_preinvocation_reinject(self) -> None:
+    def test_antigravity_checkpoint_noop_without_manual_save(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            mem_root = base / "AgentMemory"
+            transcript = base / "transcript.jsonl"
+            cid = "agy-conv-noop"
+            cwd = str(base / "workspace")
+
+            rc, out, _ = invoke_hook(
+                "antigravity",
+                "SessionStart",
+                {"conversationId": cid, "workspacePaths": [cwd], "transcriptPath": str(transcript)},
+                mem_root,
+            )
+            self.assertEqual(rc, 0)
+            self.assertEqual(out, {})
+
+            transcript.write_text(
+                "\n".join([
+                    json.dumps({"step_index": 0, "type": "USER_INPUT", "content": "普通闲聊，不需要存外部记忆"}),
+                    json.dumps({"step_index": 1, "type": "CHECKPOINT", "content": "# Resuming from a compaction"}),
+                ]) + "\n",
+                encoding="utf-8",
+            )
+
+            # Scheme B: no ManualSave -> PreInvocation advances checkpoint cursor and stays silent
+            rc, out, _ = invoke_hook(
+                "antigravity",
+                "PreInvocation",
+                {"conversationId": cid, "workspacePaths": [cwd], "transcriptPath": str(transcript), "invocationNum": 0},
+                mem_root,
+            )
+            self.assertEqual(rc, 0)
+            self.assertEqual(out, {})
+            paths = core.session_paths(mem_root, "antigravity", cwd, cid)
+            st = json.loads(paths["state"].read_text(encoding="utf-8"))
+            self.assertEqual(st["stage"], 0)
+            self.assertEqual(st["last_checkpoint_step"], 1)
+
+    def test_antigravity_manual_save_and_checkpoint_reinject(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
             mem_root = base / "AgentMemory"
@@ -189,7 +228,6 @@ class MemoryLogTests(unittest.TestCase):
             self.assertEqual(rc, 0)
             self.assertEqual(out, {})
 
-            # 2. Normal turn written + Stop captures stage 1
             transcript.write_text(
                 "\n".join([
                     json.dumps({"step_index": 0, "type": "USER_INPUT", "content": "<USER_REQUEST>\n修好登录态刷新 Bug app/auth.ts\n</USER_REQUEST>"}),
@@ -197,14 +235,42 @@ class MemoryLogTests(unittest.TestCase):
                 ]) + "\n",
                 encoding="utf-8",
             )
-            rc, out, _ = invoke_hook(
+
+            # 2. Agent calls ManualSave twice (stage 1 & stage 2) -> byte-exact prefix preserved
+            rc, out1, err1 = invoke_hook(
                 "antigravity",
-                "Stop",
-                {"conversationId": cid, "workspacePaths": [cwd], "transcriptPath": str(transcript), "terminationReason": "NO_TOOL_CALL"},
+                "ManualSave",
+                {
+                    "conversationId": cid,
+                    "workspacePaths": [cwd],
+                    "transcriptPath": str(transcript),
+                    "milestone_markdown": "排查了 app/auth.ts 的登录态刷新，排除了本地缓存干扰，锁定是 refresh token 竞态。",
+                    "truth_markdown": "当前正在修 app/auth.ts 的 refresh token 竞态，下一步补并发刷新锁。",
+                },
                 mem_root,
             )
-            self.assertEqual(rc, 0)
-            self.assertEqual(out, {})
+            self.assertEqual(rc, 0, err1)
+            self.assertTrue(out1.get("saved"))
+            self.assertEqual(out1.get("stage"), 1)
+            paths = core.session_paths(mem_root, "antigravity", cwd, cid)
+            prefix_1 = paths["log"].read_text(encoding="utf-8").split(core.APPEND_MARKER, 1)[0]
+
+            rc, out2, err2 = invoke_hook(
+                "antigravity",
+                "ManualSave",
+                {
+                    "conversationId": cid,
+                    "workspacePaths": [cwd],
+                    "transcriptPath": str(transcript),
+                    "milestone_markdown": "补好了并发刷新锁并确认不能改 cookie 域名。",
+                    "truth_markdown": "app/auth.ts 并发刷新锁已就位；硬约束：千万别改 cookie 域名；下一步跑回归。",
+                },
+                mem_root,
+            )
+            self.assertEqual(rc, 0, err2)
+            self.assertEqual(out2.get("stage"), 2)
+            prefix_2 = paths["log"].read_text(encoding="utf-8").split(core.APPEND_MARKER, 1)[0]
+            self.assertTrue(prefix_2.startswith(prefix_1), "Stage 1 bytes must remain 100% unchanged after stage 2!")
 
             # 3. Normal PreInvocation before compaction -> fast no-op
             rc, out, _ = invoke_hook(
@@ -216,10 +282,9 @@ class MemoryLogTests(unittest.TestCase):
             self.assertEqual(rc, 0)
             self.assertEqual(out, {})
 
-            # 4. Tail turn + CHECKPOINT written by Antigravity compaction
+            # 4. CHECKPOINT written by Antigravity compaction -> reinjects saved memory once
             with transcript.open("a", encoding="utf-8") as fh:
-                fh.write(json.dumps({"step_index": 2, "type": "USER_INPUT", "content": "千万别改 cookie 域名"}) + "\n")
-                fh.write(json.dumps({"step_index": 3, "type": "CHECKPOINT", "content": "# Resuming from a compaction"}) + "\n")
+                fh.write(json.dumps({"step_index": 2, "type": "CHECKPOINT", "content": "# Resuming from a compaction"}) + "\n")
 
             rc, out, _ = invoke_hook(
                 "antigravity",
@@ -234,15 +299,56 @@ class MemoryLogTests(unittest.TestCase):
             self.assertIn("千万别改 cookie 域名", msg)
             self.assertIn("refresh token 竞态", msg)
 
-            # 5. Next PreInvocation (tool follow-up invocationNum=1) must NOT reinject!
-            rc, out2, _ = invoke_hook(
+            # 5. Next PreInvocation must NOT reinject!
+            rc, out3, _ = invoke_hook(
                 "antigravity",
                 "PreInvocation",
                 {"conversationId": cid, "workspacePaths": [cwd], "transcriptPath": str(transcript), "invocationNum": 1},
                 mem_root,
             )
             self.assertEqual(rc, 0)
-            self.assertEqual(out2, {})
+            self.assertEqual(out3, {})
+
+    def test_codex_manual_save_advances_cursor_skipping_redundant_precompact(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            mem_root = base / "AgentMemory"
+            transcript = base / "rollout-manual.jsonl"
+            sid = "codex-manual-001"
+            cwd = str(base / "proj")
+            transcript.write_text(
+                json.dumps({"type": "event_msg", "payload": {"type": "user_message", "message": "手动记一笔核心决策"}}) + "\n",
+                encoding="utf-8",
+            )
+
+            rc, out, err = invoke_hook(
+                "codex",
+                "ManualSave",
+                {
+                    "session_id": sid,
+                    "cwd": cwd,
+                    "transcript_path": str(transcript),
+                    "milestone_markdown": "智能体本人总结：已拍板采用最小方案。",
+                    "truth_markdown": "当前采用最小方案，下一步直接验证。",
+                },
+                mem_root,
+            )
+            self.assertEqual(rc, 0, err)
+            self.assertTrue(out.get("saved"))
+            self.assertEqual(out.get("stage"), 1)
+
+            # PreCompact right after ManualSave with no new transcript bytes -> must NOT create stage 2!
+            rc, _, err = invoke_hook(
+                "codex",
+                "PreCompact",
+                {"session_id": sid, "cwd": cwd, "transcript_path": str(transcript)},
+                mem_root,
+                summarizer="openai",  # would fail if invoked; must be skipped!
+            )
+            self.assertEqual(rc, 0, err)
+            paths = core.session_paths(mem_root, "codex", cwd, sid)
+            st = json.loads(paths["state"].read_text(encoding="utf-8"))
+            self.assertEqual(st["stage"], 1)
 
     def test_internal_recursion_guard(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

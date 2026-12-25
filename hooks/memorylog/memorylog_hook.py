@@ -97,17 +97,11 @@ def build_distill_prompt(current_truth: str, events: list[dict[str, str]]) -> st
         transcript_lines.append(f"[{role}] {item['text']}")
     transcript_block = "\n".join(transcript_lines)
     return (
-        "你是会话记忆提纯器。只输出严格符合 JSON Schema 的 JSON 对象，不要输出任何额外解释或 Markdown 代码围栏。\n"
-        "字段要求：\n"
-        "1. new_milestone_markdown: 仅总结本次新增对话中的探索与排雷，输出 1~6 条紧凑列表项（不要包含 ### [阶段 N] 标题），每条格式：\n"
-        "   - [已采纳|已证伪|已搁置|待验证] 尝试/假设 -> 现象/结果 -> 放弃原因或启发\n"
-        "2. updated_truth_panel_markdown: 基于【现有真相面板】和【本次新增对话】，修剪已推翻的旧结论，输出完整更新后的 5 行固定结构（不要包含 ## 标题）：\n"
-        "   - **当前目标**：...\n"
-        "   - **已锁定决策与硬约束**：...\n"
-        "   - **已排雷/禁止回退事项**：...\n"
-        "   - **关键文件/上下文锚点**：...\n"
-        "   - **下一步待办**：...\n\n"
-        f"【现有真相面板】\n{current_truth}\n\n"
+        "你是会话记忆整理助手。只输出严格符合 JSON Schema 的 JSON 对象，不要输出额外解释或 Markdown 代码围栏。\n"
+        "请像靠谱同事交接上下文一样用自然、精炼、直白的人话概括，不要硬套固定标签模板或凑空项：\n"
+        "1. new_milestone_markdown：仅概括【本次新增对话】里的关键进展、试错踩坑、否决了什么思路及原因（不要包含 ### [阶段 N] 标题，有几条写几条）。\n"
+        "2. updated_truth_panel_markdown：结合【现有最新状态】和【本次新增对话】，删掉已被推翻的旧计划，用清晰自然的人话写出当前仍生效的目标、已拍板约束/排雷、关键文件或单号锚点、以及下一步待办（不要包含 ## 标题，没有的内容不硬凑）。\n\n"
+        f"【现有最新状态】\n{current_truth}\n\n"
         f"【本次新增对话】\n{transcript_block}\n"
     )
 
@@ -585,7 +579,49 @@ def handle_event(args: argparse.Namespace, payload: dict[str, Any]) -> dict[str,
             )
             return {}
 
-        # --- Antigravity PreInvocation (CHECKPOINT compaction detector + single reinject) ---
+        # --- ManualSave (agent-authored natural summary before /compact) ---
+        if event == "ManualSave":
+            milestone_md = str(payload.get("milestone_markdown") or "").strip()
+            truth_md = str(payload.get("truth_markdown") or "").strip()
+            if not milestone_md and not truth_md:
+                return {"saved": False, "error": "milestone_markdown and truth_markdown are both empty"}
+
+            log_text = paths["log"].read_text(encoding="utf-8", errors="replace")
+            if not truth_md:
+                truth_md = extract_truth_panel(log_text)
+            if not milestone_md:
+                milestone_md = "- 已更新当前最新状态快照。"
+
+            next_stage = int(state.get("stage") or 0) + 1
+            assembled = assemble_memory_log(
+                log_text,
+                next_stage,
+                milestone_md,
+                truth_md,
+                stamp=local_stamp(),
+            )
+            pruned_text, archived_count = soft_prune_if_needed(assembled, paths["archive"], max_lines)
+            atomic_write_text(paths["log"], pruned_text)
+
+            state["stage"] = next_stage
+            state["archived_stages"] = int(state.get("archived_stages") or 0) + archived_count
+            if t_path and t_path.is_file():
+                try:
+                    t_size = t_path.stat().st_size
+                    state["cursor_offset"] = max(int(state.get("cursor_offset") or 0), t_size)
+                except OSError:
+                    pass
+            state["updated_at"] = utc_now_iso()
+            atomic_write_json(paths["state"], state)
+            return {
+                "saved": True,
+                "stage": next_stage,
+                "log_path": str(paths["log"]),
+                "state_path": str(paths["state"]),
+                "archived_stages": archived_count,
+            }
+
+        # --- Antigravity PreInvocation (CHECKPOINT detector; reinject only if agent saved memory) ---
         if agent == "antigravity" and event == "PreInvocation":
             scan_offset = int(state.get("checkpoint_scan_offset") or 0)
             last_cp = int(state.get("last_checkpoint_step") if state.get("last_checkpoint_step") is not None else -1)
@@ -595,24 +631,16 @@ def handle_event(args: argparse.Namespace, payload: dict[str, Any]) -> dict[str,
                 atomic_write_json(paths["state"], state)
                 return {}
 
-            # Flush any remaining transcript turns right before the CHECKPOINT
-            run_distill_cycle(
-                paths,
-                state,
-                agent,
-                event,
-                session_id,
-                t_path,
-                max_lines=max_lines,
-                summarizer_mode=summarizer_mode,
-                cfg=cfg,
-                stop_before_step=cp_step,
-            )
             state["last_checkpoint_step"] = cp_step
             if t_path and t_path.is_file():
                 state["cursor_offset"] = max(int(state.get("cursor_offset") or 0), new_scan_offset)
             state["updated_at"] = utc_now_iso()
             atomic_write_json(paths["state"], state)
+
+            # Scheme B: never cold-start background LLM on Antigravity compact;
+            # reinject only when the live agent explicitly saved memory (stage > 0).
+            if int(state.get("stage") or 0) <= 0 or not paths["log"].is_file():
+                return {}
 
             text = paths["log"].read_text(encoding="utf-8", errors="replace")
             return build_inject_output(agent, "PreInvocation", format_reinject_payload(paths["log"], text))

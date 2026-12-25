@@ -60,13 +60,6 @@
             "timeout": "{fastTimeout}"
           }
         ],
-        "Stop": [
-          {
-            "type": "command",
-            "command": "\"{python}\" -X utf8 \"{script}\" --agent antigravity --event Stop --memory-root \"{memoryRoot}\" --max-lines {maxLines} --summarizer {summarizer}",
-            "timeout": "{distillTimeout}"
-          }
-        ],
         "PreInvocation": [
           {
             "type": "command",
