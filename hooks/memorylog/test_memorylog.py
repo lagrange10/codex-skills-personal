@@ -282,9 +282,11 @@ class MemoryLogTests(unittest.TestCase):
             self.assertEqual(rc, 0)
             self.assertEqual(out, {})
 
-            # 4. CHECKPOINT written by Antigravity compaction -> reinjects saved memory once
+            # 4. /compact command + CHECKPOINT right after ManualSave -> fresh reinject (no stale warning!)
             with transcript.open("a", encoding="utf-8") as fh:
-                fh.write(json.dumps({"step_index": 2, "type": "CHECKPOINT", "content": "# Resuming from a compaction"}) + "\n")
+                fh.write(json.dumps({"step_index": 2, "type": "PLANNER_RESPONSE", "status": "DONE", "content": "已保存阶段 2，现在可以点 /compact。"}) + "\n")
+                fh.write(json.dumps({"step_index": 3, "type": "USER_INPUT", "content": "/compact"}) + "\n")
+                fh.write(json.dumps({"step_index": 4, "type": "CHECKPOINT", "content": "# Resuming from a compaction"}) + "\n")
 
             rc, out, _ = invoke_hook(
                 "antigravity",
@@ -298,6 +300,7 @@ class MemoryLogTests(unittest.TestCase):
             msg = steps[0]["systemMessage"]["systemMessage"]
             self.assertIn("千万别改 cookie 域名", msg)
             self.assertIn("refresh token 竞态", msg)
+            self.assertNotIn("外部记忆存在滞后", msg)
 
             # 5. Next PreInvocation must NOT reinject!
             rc, out3, _ = invoke_hook(
@@ -308,6 +311,69 @@ class MemoryLogTests(unittest.TestCase):
             )
             self.assertEqual(rc, 0)
             self.assertEqual(out3, {})
+
+    def test_antigravity_stale_memory_warning_when_forgot_manual_save(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            mem_root = base / "AgentMemory"
+            transcript = base / "transcript.jsonl"
+            cid = "agy-conv-stale"
+            cwd = str(base / "workspace")
+
+            invoke_hook(
+                "antigravity",
+                "SessionStart",
+                {"conversationId": cid, "workspacePaths": [cwd], "transcriptPath": str(transcript)},
+                mem_root,
+            )
+            transcript.write_text(
+                json.dumps({"step_index": 0, "type": "USER_INPUT", "content": "第一轮决定先用方案 A"}) + "\n",
+                encoding="utf-8",
+            )
+            rc, out_save, err = invoke_hook(
+                "antigravity",
+                "ManualSave",
+                {
+                    "conversationId": cid,
+                    "workspacePaths": [cwd],
+                    "transcriptPath": str(transcript),
+                    "milestone_markdown": "阶段 1 暂定方案 A。",
+                    "truth_markdown": "当前采用方案 A。",
+                },
+                mem_root,
+            )
+            self.assertEqual(rc, 0, err)
+            self.assertEqual(out_save.get("stage"), 1)
+
+            # User continues discussing and changes mind, then compacts WITHOUT /save-memory
+            with transcript.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps({"step_index": 1, "type": "USER_INPUT", "content": "改主意了，废弃方案 A，改用方案 C"}) + "\n")
+                fh.write(json.dumps({"step_index": 2, "type": "PLANNER_RESPONSE", "status": "DONE", "content": "收到，切换到方案 C。"}) + "\n")
+                fh.write(json.dumps({"step_index": 3, "type": "USER_INPUT", "content": "再补一句：把超时调到 30 秒"}) + "\n")
+                fh.write(json.dumps({"step_index": 4, "type": "CHECKPOINT", "content": "# Resuming from a compaction"}) + "\n")
+
+            rc, out, _ = invoke_hook(
+                "antigravity",
+                "PreInvocation",
+                {"conversationId": cid, "workspacePaths": [cwd], "transcriptPath": str(transcript), "invocationNum": 0},
+                mem_root,
+            )
+            self.assertEqual(rc, 0)
+            msg = out["injectSteps"][0]["systemMessage"]["systemMessage"]
+            self.assertIn("外部记忆存在滞后", msg)
+            self.assertIn("新增了 2 轮未执行 /save-memory 的用户对话", msg)
+            self.assertIn("以较新的系统压缩摘要为准", msg)
+            self.assertIn("当前采用方案 A", msg)
+
+            # Next turn must remain silent
+            rc, out2, _ = invoke_hook(
+                "antigravity",
+                "PreInvocation",
+                {"conversationId": cid, "workspacePaths": [cwd], "transcriptPath": str(transcript), "invocationNum": 1},
+                mem_root,
+            )
+            self.assertEqual(rc, 0)
+            self.assertEqual(out2, {})
 
     def test_codex_manual_save_advances_cursor_skipping_redundant_precompact(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

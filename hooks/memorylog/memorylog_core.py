@@ -549,11 +549,30 @@ def scan_antigravity_checkpoint(
     return latest_step, end_offset
 
 
-def format_reinject_payload(log_path: Path, log_text: str) -> str:
-    return (
-        f"{INJECT_BEGIN}\n"
-        f"[MemoryLog 自动回读注入 | 来源: {log_path.as_posix()}]\n"
-        f"以下为本会话在压缩前沉淀的完整外部记忆，请严格遵守顶部铁律，以最底部【当前生效真相面板】为唯一事实基准继续推进：\n\n"
-        f"{log_text.strip()}\n"
-        f"{INJECT_END}"
-    )
+def _extract_last_stage_label(log_text: str) -> str:
+    matches = list(STAGE_HEADER_RE.finditer(log_text or ""))
+    if not matches:
+        return ""
+    return matches[-1].group(0).strip().lstrip("#").strip()
+
+
+def format_reinject_payload(
+    log_path: Path,
+    log_text: str,
+    *,
+    unsaved_user_turns: int = 0,
+) -> str:
+    if unsaved_user_turns > 0:
+        last_stage = _extract_last_stage_label(log_text)
+        stage_hint = f"（最后记录于 {last_stage}）" if last_stage else ""
+        header = (
+            f"[MemoryLog 自动回读注入 | 来源: {log_path.as_posix()} | 注意：外部记忆存在滞后]\n"
+            f"检测到上次保存外部记忆{stage_hint}之后，本会话在压缩前又新增了 {unsaved_user_turns} 轮未执行 /save-memory 的用户对话。\n"
+            f"请把以下笔记本作为早期背景与已排雷参考；若系统本次原生压缩摘要中包含更新的决策、改动或指令，一律以较新的系统压缩摘要为准，切勿用下方旧版【当前生效真相面板】覆盖新结论！\n\n"
+        )
+    else:
+        header = (
+            f"[MemoryLog 自动回读注入 | 来源: {log_path.as_posix()}]\n"
+            f"以下为本会话在压缩前沉淀的完整外部记忆，请严格遵守顶部铁律，以最底部【当前生效真相面板】为唯一事实基准继续推进：\n\n"
+        )
+    return f"{INJECT_BEGIN}\n{header}{log_text.strip()}\n{INJECT_END}"

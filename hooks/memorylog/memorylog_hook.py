@@ -631,19 +631,39 @@ def handle_event(args: argparse.Namespace, payload: dict[str, Any]) -> dict[str,
                 atomic_write_json(paths["state"], state)
                 return {}
 
+            prev_cursor = int(state.get("cursor_offset") or 0)
+            has_saved_memory = int(state.get("stage") or 0) > 0 and paths["log"].is_file()
+            unsaved_user_turns = 0
+            if has_saved_memory and t_path and t_path.is_file():
+                trailing_events, _ = read_incremental_transcript(
+                    t_path,
+                    "antigravity",
+                    prev_cursor,
+                    stop_before_step=cp_step,
+                )
+                unsaved_user_turns = sum(
+                    1
+                    for ev in trailing_events
+                    if ev["role"] == "user" and ev["text"].strip().lower() != "/compact"
+                )
+
             state["last_checkpoint_step"] = cp_step
             if t_path and t_path.is_file():
-                state["cursor_offset"] = max(int(state.get("cursor_offset") or 0), new_scan_offset)
+                state["cursor_offset"] = max(prev_cursor, new_scan_offset)
             state["updated_at"] = utc_now_iso()
             atomic_write_json(paths["state"], state)
 
             # Scheme B: never cold-start background LLM on Antigravity compact;
             # reinject only when the live agent explicitly saved memory (stage > 0).
-            if int(state.get("stage") or 0) <= 0 or not paths["log"].is_file():
+            if not has_saved_memory:
                 return {}
 
             text = paths["log"].read_text(encoding="utf-8", errors="replace")
-            return build_inject_output(agent, "PreInvocation", format_reinject_payload(paths["log"], text))
+            return build_inject_output(
+                agent,
+                "PreInvocation",
+                format_reinject_payload(paths["log"], text, unsaved_user_turns=unsaved_user_turns),
+            )
 
     return {}
 

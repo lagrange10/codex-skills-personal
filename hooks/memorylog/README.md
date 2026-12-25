@@ -41,6 +41,15 @@
 
 > 在 Codex / Claude Code 里先用 `/save-memory` 也有额外好处：因为游标已经推到最新位置，紧接着触发 `PreCompact` 时会直接跳过重复的后台冷启总结！
 
+### 如果忘了 `/save-memory` 直接 `/compact` 会怎样？
+
+不同平台的真实代价不一样，这里提前把账算清：
+
+- **Codex CLI / Claude Code / Cursor**：只是**多花一点后台时间和 Token**，不会失忆！压缩前钩子（`PreCompact`）会自动把新增对话截出来交给后台提纯（实测 Codex 冷启约 `10~11s`、`~15k` tokens），失败也会降级本地规则保进度。
+- **Antigravity (`agy`)**（无后台自动冷启，按存记状态分两种情况）：
+  1. **本会话从未存过记忆（`stage == 0`）**：零代价、零副作用！钩子静默放行，会话直接走 Antigravity 原生压缩。
+  2. **以前存过旧阶段，后来又聊了新内容但这次忘了存**：钩子在回注前会自动核对上次 `ManualSave` 到本次 `CHECKPOINT` 之间有没有新增用户对话（自动排除 `/compact` 本身）。一旦检测到有未保存的新对话，注入头会自动切为**防滞后护栏模式**——明文标注“外部记忆存在滞后、停留在阶段 N、中间新增了 X 轮未保存对话”，并明确告诉模型：**旧笔记只做背景和排雷参考，遇到更新的决策一律以较新的系统原生压缩摘要为准，切勿用旧真相面板覆盖新结论！**
+
 ---
 
 ### 3. 多 Agent 能力矩阵
@@ -161,11 +170,12 @@ python -X utf8 skills/personal/nacos-skill-in-one/scripts/manage.py hooks remove
 python -X utf8 -m unittest discover -s hooks/memorylog -p "test_*.py" -v
 ```
 
-当前共 7 项测试，覆盖：
+当前共 8 项测试，覆盖：
 1. Codex 全生命周期：建档、连续两次压缩旧前缀字节级零改写、`PostCompact -> UserPromptSubmit` 单次回注与二次静默；
 2. 超过 280 行自动软归档到 `archive_{session_id}.md` 并写入顶部索引；
 3. 模型端点失败时严格 Fail-Open（写 `hook_error.log`、不阻塞、降级保进度）；
 4. Antigravity 未存记时遇 `CHECKPOINT` 静默放行，不冷启后台大模型；
-5. Antigravity 经 `ManualSave` 存记（两次写入旧前缀字节级零改写）+ 压缩后 `PreInvocation` 单次回注与防重复；
-6. Codex 经 `ManualSave` 推进游标后，`PreCompact` 自动跳过重复提纯；
-7. `MEMORYLOG_INTERNAL=1` 防递归守卫。
+5. Antigravity 经 `ManualSave` 存记（两次写入旧前缀字节级零改写）+ 紧接 `/compact` 后 `PreInvocation` 新鲜单次回注（不误报滞后）与次轮静默；
+6. Antigravity 存过旧阶段后又聊了新对话却忘了 `/save-memory` 再压缩时，自动触发防滞后护栏文案（申明以较新系统摘要为准）与次轮静默；
+7. Codex 经 `ManualSave` 推进游标后，`PreCompact` 自动跳过重复提纯；
+8. `MEMORYLOG_INTERNAL=1` 防递归守卫。
