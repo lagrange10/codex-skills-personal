@@ -1,6 +1,6 @@
 ---
 name: nacos-skill-in-one
-description: "管理个人 Skill 仓库及跨设备、跨 Agent（Codex、Claude Code、Antigravity、WorkBuddy、Cursor 等）迁移：支持本机多 Agent 配置与联动链接、改名、删除、校验，以及 Git 仓库的初始化、纳管、上传预检发布、同步维护 GitHub 仓库主描述和跨平台安全同步。"
+description: "管理个人 Skill 仓库、跨 Agent 共享规则与生命周期 Hooks 的跨设备同步治理（支持 Codex、Claude Code、Antigravity、WorkBuddy、Cursor 等）：支持本机多 Agent 联动链接、规则与 Hooks 非侵入合并/校验/移除、改名、删除，以及 Git 仓库的初始化、纳管、上传预检发布、同步维护 GitHub 仓库主描述和跨平台安全同步。"
 ---
 
 # GitHub Skill Sync Workflow
@@ -73,11 +73,17 @@ python -X utf8 <skill-dir>/scripts/manage.py validate --repo <repo> --all-agents
 python -X utf8 <skill-dir>/scripts/manage.py rules sync --repo <repo>
 python -X utf8 <skill-dir>/scripts/manage.py rules sync --repo <repo> --apply
 python -X utf8 <skill-dir>/scripts/manage.py rules validate --repo <repo>
+python -X utf8 <skill-dir>/scripts/manage.py hooks list --repo <repo>
+python -X utf8 <skill-dir>/scripts/manage.py hooks sync --repo <repo>
+python -X utf8 <skill-dir>/scripts/manage.py hooks sync --repo <repo> --apply
+python -X utf8 <skill-dir>/scripts/manage.py hooks validate --repo <repo>
+python -X utf8 <skill-dir>/scripts/manage.py hooks remove <hook-id> --repo <repo> --apply
 ```
 
-此外，未入 Git 的本机配置 `nacos.local.json` 还支持两项纯本机治理配置（绝不随公开仓库推送）：
+此外，未入 Git 的本机配置 `nacos.local.json` 还支持三项纯本机治理配置（绝不随公开仓库推送）：
 - `extraSkills`：登记含公司/本机私密上下文、不宜上传公开仓库的本地 Skill（`name` + `source` + 可选 `agents`），由 `agents link` 和 `validate --all-agents` 与仓库 Skill 一起建 Junction 并校验。
 - `sharedRules`：登记共享个人规则文件（`id`、`title`、`path`、`when`、`note`、可选 `agents`），由 `rules sync [--apply]` 以幂等受管区块写入各 harness 的全局规则入口（Codex `AGENTS.md`、Claude Code `CLAUDE.md`、Antigravity `GEMINI.md`、Cursor `~/.cursor/rules/nacos-shared-rules.md`），自动识别已有引用与 `@` include 防重复，并由 `rules validate` 统一验收。
+- `managedHooks`：登记启用的仓库 Hook 套件（信源位于 `<repo>/hooks/<id>/hook.json`，支持 `id`、`enabled`、`agents`、`options` 如 `memoryRoot` / `maxLines` / `summarizer`），由 `hooks sync [--apply]` 按各 Agent 配置格式非侵入式精准 upsert（自动备份原配置，100% 保留 `orca`、`persona` 等外部钩子），由 `hooks validate` 校验完整性与目录可写性，由 `hooks remove <id> --apply` 精准摘除。
 
 也可直接调用底层 `scripts/migrate-agent-skills.py` 对任意自定义源和目标目录预览/应用（`--source`、`--canonical-root`、`--destination`、`--max-depth`、`--skill`、`--exclude`、`--agent-id`、`--apply`）。完成后再次预览以验证幂等性。
 

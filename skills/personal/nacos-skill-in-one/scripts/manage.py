@@ -34,18 +34,24 @@ KNOWN_AGENTS = {
         "detectRoot": "~/.codex",
         "ruleFile": "~/.codex/AGENTS.md",
         "ruleMode": "marker-block",
+        "hooksFile": "~/.codex/hooks.json",
+        "hooksFormat": "codex-hooks",
     },
     "claude-code": {
         "skillsRoot": "~/.claude/skills",
         "detectRoot": "~/.claude",
         "ruleFile": "~/.claude/CLAUDE.md",
         "ruleMode": "marker-block",
+        "hooksFile": "~/.claude/settings.json",
+        "hooksFormat": "claude-settings",
     },
     "antigravity": {
         "skillsRoot": "~/.gemini/config/skills",
         "detectRoot": "~/.gemini",
         "ruleFile": "~/.gemini/config/GEMINI.md",
         "ruleMode": "marker-block",
+        "hooksFile": "~/.gemini/config/hooks.json",
+        "hooksFormat": "antigravity-hooks",
     },
     "workbuddy": {
         "skillsRoot": "~/.workbuddy/skills",
@@ -56,6 +62,8 @@ KNOWN_AGENTS = {
         "detectRoot": "~/.cursor",
         "ruleFile": "~/.cursor/rules/nacos-shared-rules.md",
         "ruleMode": "dedicated-file",
+        "hooksFile": "~/.cursor/hooks.json",
+        "hooksFormat": "cursor-hooks",
     },
     "agents": {
         "skillsRoot": "~/.agents/skills",
@@ -92,6 +100,13 @@ def run(*args, cwd=None, timeout=None):
 
 def load_migration_module():
     spec = importlib.util.spec_from_file_location("skill_migration", HERE / "migrate-agent-skills.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def load_hooks_module():
+    spec = importlib.util.spec_from_file_location("nacos_hooks_manager", HERE / "hooks_manager.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -215,12 +230,16 @@ def resolve_agents(
             detect_root = resolve(repo, str(detect_raw))
             rule_raw = item.get("ruleFile") or defaults.get(name, {}).get("ruleFile")
             rule_mode = item.get("ruleMode") or defaults.get(name, {}).get("ruleMode")
+            hooks_raw = item.get("hooksFile") or defaults.get(name, {}).get("hooksFile")
+            hooks_format = item.get("hooksFormat") or defaults.get(name, {}).get("hooksFormat")
             result[name] = {
                 "enabled": enabled,
                 "skillsRoot": skills_root,
                 "detectRoot": detect_root,
                 "ruleFile": resolve(repo, str(rule_raw)) if rule_raw else None,
                 "ruleMode": rule_mode,
+                "hooksFile": resolve(repo, str(hooks_raw)) if hooks_raw else None,
+                "hooksFormat": hooks_format,
                 "installed": detect_root.exists() or skills_root.exists(),
                 "source": "local-config",
             }
@@ -232,12 +251,15 @@ def resolve_agents(
             if not include_disabled and not installed and name != "codex":
                 continue
             rule_raw = item.get("ruleFile")
+            hooks_raw = item.get("hooksFile")
             result[name] = {
                 "enabled": installed or name == "codex",
                 "skillsRoot": skills_root,
                 "detectRoot": detect_root,
                 "ruleFile": resolve(repo, str(rule_raw)) if rule_raw else None,
                 "ruleMode": item.get("ruleMode"),
+                "hooksFile": resolve(repo, str(hooks_raw)) if hooks_raw else None,
+                "hooksFormat": item.get("hooksFormat"),
                 "installed": installed,
                 "source": "auto-detect",
             }
@@ -252,12 +274,15 @@ def resolve_agents(
                 skills_root = resolve(repo, item["skillsRoot"])
                 detect_root = resolve(repo, item["detectRoot"])
                 rule_raw = item.get("ruleFile")
+                hooks_raw = item.get("hooksFile")
                 filtered[name] = {
                     "enabled": True,
                     "skillsRoot": skills_root,
                     "detectRoot": detect_root,
                     "ruleFile": resolve(repo, str(rule_raw)) if rule_raw else None,
                     "ruleMode": item.get("ruleMode"),
+                    "hooksFile": resolve(repo, str(hooks_raw)) if hooks_raw else None,
+                    "hooksFormat": item.get("hooksFormat"),
                     "installed": detect_root.exists() or skills_root.exists(),
                     "source": "explicit",
                 }
@@ -452,6 +477,10 @@ def agents_init(args):
             agent_entry["ruleFile"] = spec["ruleFile"]
         if spec.get("ruleMode"):
             agent_entry["ruleMode"] = spec["ruleMode"]
+        if spec.get("hooksFile"):
+            agent_entry["hooksFile"] = spec["hooksFile"]
+        if spec.get("hooksFormat"):
+            agent_entry["hooksFormat"] = spec["hooksFormat"]
         agents_map[name] = agent_entry
 
     if requested is not None:
@@ -471,6 +500,7 @@ def agents_init(args):
         "localOnlySkills": existing.get("localOnlySkills", {}) if isinstance(existing.get("localOnlySkills"), dict) else {},
         "extraSkills": existing.get("extraSkills", []) if isinstance(existing.get("extraSkills"), list) else [],
         "sharedRules": existing.get("sharedRules", []) if isinstance(existing.get("sharedRules"), list) else [],
+        "managedHooks": existing.get("managedHooks", []) if isinstance(existing.get("managedHooks"), list) else [],
     }
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -1288,6 +1318,75 @@ def upload_check(args):
     return 1 if issues else 0
 
 
+def hooks_list_cmd(args):
+    repo = args.repo.resolve(strict=True)
+    local_data = load_local_config(repo, args.local_config)
+    report = load_hooks_module().hooks_list(repo, local_data)
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    return 0
+
+
+def hooks_sync_cmd(args):
+    repo = args.repo.resolve(strict=True)
+    _, _, backup_root = paths(repo)
+    local_data = load_local_config(repo, args.local_config)
+    targets = resolve_agents(
+        repo,
+        local_override=args.local_config,
+        codex_skills_root=args.codex_skills_root,
+        selected=args.agent or None,
+    )
+    report, code = load_hooks_module().hooks_sync(
+        repo,
+        local_data,
+        targets,
+        backup_root,
+        selected_hooks=args.hook or None,
+        apply=args.apply,
+    )
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    return code
+
+
+def hooks_validate_cmd(args):
+    repo = args.repo.resolve(strict=True)
+    local_data = load_local_config(repo, args.local_config)
+    targets = resolve_agents(
+        repo,
+        local_override=args.local_config,
+        codex_skills_root=args.codex_skills_root,
+        selected=args.agent or None,
+    )
+    report, code = load_hooks_module().hooks_validate(
+        repo,
+        local_data,
+        targets,
+        selected_hooks=args.hook or None,
+    )
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    return code
+
+
+def hooks_remove_cmd(args):
+    repo = args.repo.resolve(strict=True)
+    _, _, backup_root = paths(repo)
+    targets = resolve_agents(
+        repo,
+        local_override=args.local_config,
+        codex_skills_root=args.codex_skills_root,
+        selected=args.agent or None,
+    )
+    report, code = load_hooks_module().hooks_remove(
+        repo,
+        args.id,
+        targets,
+        backup_root,
+        apply=args.apply,
+    )
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    return code
+
+
 def main():
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest="command", required=True)
@@ -1355,6 +1454,40 @@ def main():
     pr.add_argument("--local-config", type=Path)
     pr.add_argument("--codex-skills-root", type=Path)
     pr.set_defaults(fn=rules_validate)
+
+    p_hooks = sub.add_parser("hooks")
+    hooks_sub = p_hooks.add_subparsers(dest="hooks_command", required=True)
+
+    ph = hooks_sub.add_parser("list")
+    ph.add_argument("--repo", type=Path, required=True)
+    ph.add_argument("--local-config", type=Path)
+    ph.set_defaults(fn=hooks_list_cmd)
+
+    ph = hooks_sub.add_parser("sync")
+    ph.add_argument("--repo", type=Path, required=True)
+    ph.add_argument("--agent", action="append", default=[], help="Target agent ID; repeat or omit for all enabled agents")
+    ph.add_argument("--hook", action="append", default=[], help="Target hook ID; repeat or omit for all enabled managedHooks")
+    ph.add_argument("--apply", action="store_true")
+    ph.add_argument("--local-config", type=Path)
+    ph.add_argument("--codex-skills-root", type=Path)
+    ph.set_defaults(fn=hooks_sync_cmd)
+
+    ph = hooks_sub.add_parser("validate")
+    ph.add_argument("--repo", type=Path, required=True)
+    ph.add_argument("--agent", action="append", default=[], help="Target agent ID; repeat or omit for all enabled agents")
+    ph.add_argument("--hook", action="append", default=[], help="Target hook ID; repeat or omit for all enabled managedHooks")
+    ph.add_argument("--local-config", type=Path)
+    ph.add_argument("--codex-skills-root", type=Path)
+    ph.set_defaults(fn=hooks_validate_cmd)
+
+    ph = hooks_sub.add_parser("remove")
+    ph.add_argument("id")
+    ph.add_argument("--repo", type=Path, required=True)
+    ph.add_argument("--agent", action="append", default=[], help="Target agent ID; repeat or omit for all enabled agents")
+    ph.add_argument("--apply", action="store_true")
+    ph.add_argument("--local-config", type=Path)
+    ph.add_argument("--codex-skills-root", type=Path)
+    ph.set_defaults(fn=hooks_remove_cmd)
 
     p = sub.add_parser("validate")
     p.add_argument("--repo", type=Path, required=True)

@@ -1,0 +1,146 @@
+{
+  "schemaVersion": 1,
+  "id": "memorylog",
+  "name": "MemoryLog",
+  "description": "Automatic append-only milestone + live truth-panel session memory loop across Codex, Antigravity, Claude Code, and Cursor.",
+  "entryScript": "memorylog_hook.py",
+  "defaults": {
+    "memoryRoot": "~/.agent-memory",
+    "maxLines": 280,
+    "summarizer": "auto",
+    "fastTimeout": 10,
+    "distillTimeout": 35
+  },
+  "agents": {
+    "codex": {
+      "format": "codex-hooks",
+      "events": {
+        "SessionStart": [
+          {
+            "type": "command",
+            "command": "\"{python}\" -X utf8 \"{script}\" --agent codex --event SessionStart --memory-root \"{memoryRoot}\" --max-lines {maxLines} --summarizer {summarizer}",
+            "timeout": "{fastTimeout}",
+            "statusMessage": "MemoryLog: init or recover session"
+          }
+        ],
+        "PreCompact": [
+          {
+            "type": "command",
+            "command": "\"{python}\" -X utf8 \"{script}\" --agent codex --event PreCompact --memory-root \"{memoryRoot}\" --max-lines {maxLines} --summarizer {summarizer}",
+            "timeout": "{distillTimeout}",
+            "statusMessage": "MemoryLog: distill before compact"
+          }
+        ],
+        "PostCompact": [
+          {
+            "type": "command",
+            "command": "\"{python}\" -X utf8 \"{script}\" --agent codex --event PostCompact --memory-root \"{memoryRoot}\" --max-lines {maxLines} --summarizer {summarizer}",
+            "timeout": "{fastTimeout}",
+            "statusMessage": "MemoryLog: schedule post-compact recovery"
+          }
+        ],
+        "UserPromptSubmit": [
+          {
+            "type": "command",
+            "command": "\"{python}\" -X utf8 \"{script}\" --agent codex --event UserPromptSubmit --memory-root \"{memoryRoot}\" --max-lines {maxLines} --summarizer {summarizer}",
+            "timeout": "{fastTimeout}",
+            "statusMessage": "MemoryLog: reinject memory after compact"
+          }
+        ]
+      }
+    },
+    "antigravity": {
+      "format": "antigravity-hooks",
+      "hookKey": "nacos-memorylog",
+      "events": {
+        "SessionStart": [
+          {
+            "type": "command",
+            "command": "\"{python}\" -X utf8 \"{script}\" --agent antigravity --event SessionStart --memory-root \"{memoryRoot}\" --max-lines {maxLines} --summarizer {summarizer}",
+            "timeout": "{fastTimeout}"
+          }
+        ],
+        "Stop": [
+          {
+            "type": "command",
+            "command": "\"{python}\" -X utf8 \"{script}\" --agent antigravity --event Stop --memory-root \"{memoryRoot}\" --max-lines {maxLines} --summarizer {summarizer}",
+            "timeout": "{distillTimeout}"
+          }
+        ],
+        "PreInvocation": [
+          {
+            "type": "command",
+            "command": "\"{python}\" -X utf8 \"{script}\" --agent antigravity --event PreInvocation --memory-root \"{memoryRoot}\" --max-lines {maxLines} --summarizer {summarizer}",
+            "timeout": "{distillTimeout}"
+          }
+        ]
+      }
+    },
+    "claude-code": {
+      "format": "claude-settings",
+      "events": {
+        "SessionStart": [
+          {
+            "matcher": "startup",
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -X utf8 \"{script}\" --agent claude-code --event SessionStart --memory-root \"{memoryRoot}\" --max-lines {maxLines} --summarizer {summarizer}",
+                "timeout": "{fastTimeout}"
+              }
+            ]
+          },
+          {
+            "matcher": "compact",
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -X utf8 \"{script}\" --agent claude-code --event SessionStart --memory-root \"{memoryRoot}\" --max-lines {maxLines} --summarizer {summarizer}",
+                "timeout": "{fastTimeout}"
+              }
+            ]
+          }
+        ],
+        "PreCompact": [
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -X utf8 \"{script}\" --agent claude-code --event PreCompact --memory-root \"{memoryRoot}\" --max-lines {maxLines} --summarizer {summarizer}",
+                "timeout": "{distillTimeout}"
+              }
+            ]
+          }
+        ],
+        "PostCompact": [
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "\"{python}\" -X utf8 \"{script}\" --agent claude-code --event PostCompact --memory-root \"{memoryRoot}\" --max-lines {maxLines} --summarizer {summarizer}",
+                "timeout": "{fastTimeout}"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "cursor": {
+      "format": "cursor-hooks",
+      "events": {
+        "sessionStart": [
+          {
+            "command": "\"{python}\" -X utf8 \"{script}\" --agent cursor --event sessionStart --memory-root \"{memoryRoot}\" --max-lines {maxLines} --summarizer {summarizer}",
+            "timeout": "{fastTimeout}"
+          }
+        ],
+        "preCompact": [
+          {
+            "command": "\"{python}\" -X utf8 \"{script}\" --agent cursor --event preCompact --memory-root \"{memoryRoot}\" --max-lines {maxLines} --summarizer {summarizer}",
+            "timeout": "{distillTimeout}"
+          }
+        ]
+      }
+    }
+  }
+}

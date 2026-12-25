@@ -172,7 +172,7 @@ class GitHubDescriptionTests(unittest.TestCase):
 
 class NacosSkillInOneTests(unittest.TestCase):
     def test_scripts_compile_cleanly(self) -> None:
-        for name in ("manage.py", "migrate-agent-skills.py", "safe-sync.py", "update-personal-skills.py"):
+        for name in ("manage.py", "hooks_manager.py", "migrate-agent-skills.py", "safe-sync.py", "update-personal-skills.py"):
             py_compile.compile(str(SCRIPTS_DIR / name), doraise=True)
 
     def test_cross_device_bootstrap_sync_100755_rename_delete_across_four_agents(self) -> None:
@@ -580,6 +580,166 @@ class NacosSkillInOneTests(unittest.TestCase):
             self.assertEqual(json.loads(rs_again.stdout)["agents"]["antigravity"]["status"], "up-to-date")
             rv_after = run_py("manage.py", "rules", "validate", "--repo", str(repo_a), "--local-config", str(local_cfg))
             self.assertEqual(rv_after.returncode, 0, rv_after.stdout + rv_after.stderr)
+
+    def test_managed_hooks_sync_validate_remove_preserves_external_hooks(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            _, repo_a = init_bare_and_device_a(base)
+
+            # Copy minimal memorylog hook manifest + script into test repo
+            hook_dir = repo_a / "hooks" / "memorylog"
+            hook_dir.mkdir(parents=True, exist_ok=True)
+            real_hook_dir = SCRIPTS_DIR.parents[3] / "hooks" / "memorylog"
+            for fname in ("hook.json", "memorylog_hook.py", "memorylog_core.py", "schema.json"):
+                (hook_dir / fname).write_text((real_hook_dir / fname).read_text(encoding="utf-8"), encoding="utf-8")
+
+            # Prepare pre-existing agent configs with external orca/persona hooks
+            codex_hooks = base / "codex" / "hooks.json"
+            codex_hooks.parent.mkdir(parents=True, exist_ok=True)
+            codex_hooks.write_text(
+                json.dumps(
+                    {
+                        "hooks": {
+                            "SessionStart": [{"hooks": [{"type": "command", "command": "orca-codex-hook.cmd"}]}],
+                            "UserPromptSubmit": [{"hooks": [{"type": "command", "command": "personad.exe codex-hook"}]}],
+                        }
+                    },
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
+            agy_hooks = base / "gemini" / "config" / "hooks.json"
+            agy_hooks.parent.mkdir(parents=True, exist_ok=True)
+            agy_hooks.write_text(
+                json.dumps({"orca-status": {"Stop": [{"type": "command", "command": "orca-stop.cmd"}]}}, indent=2),
+                encoding="utf-8",
+            )
+            claude_settings = base / "claude" / "settings.json"
+            claude_settings.parent.mkdir(parents=True, exist_ok=True)
+            claude_settings.write_text(
+                json.dumps(
+                    {
+                        "theme": "dark",
+                        "hooks": {"PostCompact": [{"hooks": [{"type": "command", "command": "orca-claude.exe"}]}]},
+                    },
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
+            cursor_hooks = base / "cursor" / "hooks.json"
+            cursor_hooks.parent.mkdir(parents=True, exist_ok=True)
+            cursor_hooks.write_text(
+                json.dumps({"version": 1, "hooks": {"sessionStart": [{"command": "existing-cursor-hook"}]}}, indent=2),
+                encoding="utf-8",
+            )
+
+            mem_root = base / "E_Memory"
+            local_cfg = base / "nacos.local.json"
+            local_cfg.write_text(
+                json.dumps(
+                    {
+                        "schemaVersion": 1,
+                        "agents": {
+                            "codex": {
+                                "enabled": True,
+                                "skillsRoot": str(base / "codex" / "skills" / "personal"),
+                                "detectRoot": str(base / "codex"),
+                                "hooksFile": str(codex_hooks),
+                                "hooksFormat": "codex-hooks",
+                            },
+                            "antigravity": {
+                                "enabled": True,
+                                "skillsRoot": str(base / "gemini" / "config" / "skills"),
+                                "detectRoot": str(base / "gemini"),
+                                "hooksFile": str(agy_hooks),
+                                "hooksFormat": "antigravity-hooks",
+                            },
+                            "claude-code": {
+                                "enabled": True,
+                                "skillsRoot": str(base / "claude" / "skills"),
+                                "detectRoot": str(base / "claude"),
+                                "hooksFile": str(claude_settings),
+                                "hooksFormat": "claude-settings",
+                            },
+                            "cursor": {
+                                "enabled": True,
+                                "skillsRoot": str(base / "cursor" / "skills"),
+                                "detectRoot": str(base / "cursor"),
+                                "hooksFile": str(cursor_hooks),
+                                "hooksFormat": "cursor-hooks",
+                            },
+                        },
+                        "managedHooks": [
+                            {
+                                "id": "memorylog",
+                                "enabled": True,
+                                "agents": ["codex", "antigravity", "claude-code", "cursor"],
+                                "options": {"memoryRoot": str(mem_root)},
+                            }
+                        ],
+                    },
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
+
+            # 1. hooks list
+            ls = run_py("manage.py", "hooks", "list", "--repo", str(repo_a), "--local-config", str(local_cfg))
+            self.assertEqual(ls.returncode, 0, ls.stdout + ls.stderr)
+            self.assertEqual(json.loads(ls.stdout)["hooks"][0]["id"], "memorylog")
+
+            # 2. preview does not mutate files
+            prev = run_py("manage.py", "hooks", "sync", "--repo", str(repo_a), "--local-config", str(local_cfg))
+            self.assertEqual(prev.returncode, 0, prev.stdout + prev.stderr)
+            self.assertNotIn("nacos-memorylog", json.loads(agy_hooks.read_text(encoding="utf-8")))
+
+            # 3. apply sync updates all 4 agents, creates backups, preserves external hooks
+            applied = run_py("manage.py", "hooks", "sync", "--repo", str(repo_a), "--local-config", str(local_cfg), "--apply")
+            self.assertEqual(applied.returncode, 0, applied.stdout + applied.stderr)
+            applied_data = json.loads(applied.stdout)
+            for agent_name in ("codex", "antigravity", "claude-code", "cursor"):
+                self.assertEqual(applied_data["agents"][agent_name]["status"], "updated")
+                self.assertTrue(Path(applied_data["agents"][agent_name]["backup"]).is_file())
+
+            codex_after = json.loads(codex_hooks.read_text(encoding="utf-8"))
+            self.assertEqual(codex_after["hooks"]["SessionStart"][0]["hooks"][0]["command"], "orca-codex-hook.cmd")
+            self.assertEqual(codex_after["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"], "personad.exe codex-hook")
+            self.assertIn("PreCompact", codex_after["hooks"])
+            self.assertIn("PostCompact", codex_after["hooks"])
+
+            agy_after = json.loads(agy_hooks.read_text(encoding="utf-8"))
+            self.assertIn("orca-status", agy_after)
+            self.assertIn("nacos-memorylog", agy_after)
+
+            claude_after = json.loads(claude_settings.read_text(encoding="utf-8"))
+            self.assertEqual(claude_after["theme"], "dark")
+            self.assertEqual(claude_after["hooks"]["PostCompact"][0]["hooks"][0]["command"], "orca-claude.exe")
+
+            cursor_after = json.loads(cursor_hooks.read_text(encoding="utf-8"))
+            self.assertEqual(cursor_after["version"], 1)
+            self.assertEqual(cursor_after["hooks"]["sessionStart"][0]["command"], "existing-cursor-hook")
+
+            # 4. idempotent second sync & validate passes
+            again = run_py("manage.py", "hooks", "sync", "--repo", str(repo_a), "--local-config", str(local_cfg), "--apply")
+            for agent_name in ("codex", "antigravity", "claude-code", "cursor"):
+                self.assertEqual(json.loads(again.stdout)["agents"][agent_name]["status"], "up-to-date")
+
+            val = run_py("manage.py", "hooks", "validate", "--repo", str(repo_a), "--local-config", str(local_cfg))
+            self.assertEqual(val.returncode, 0, val.stdout + val.stderr)
+            self.assertEqual(json.loads(val.stdout)["status"], "ok")
+
+            # 5. remove only strips managed entries and keeps external hooks intact
+            rem = run_py("manage.py", "hooks", "remove", "memorylog", "--repo", str(repo_a), "--local-config", str(local_cfg), "--apply")
+            self.assertEqual(rem.returncode, 0, rem.stdout + rem.stderr)
+            codex_rem = json.loads(codex_hooks.read_text(encoding="utf-8"))
+            self.assertEqual(codex_rem["hooks"]["SessionStart"][0]["hooks"][0]["command"], "orca-codex-hook.cmd")
+            self.assertNotIn("PreCompact", codex_rem["hooks"])
+            agy_rem = json.loads(agy_hooks.read_text(encoding="utf-8"))
+            self.assertIn("orca-status", agy_rem)
+            self.assertNotIn("nacos-memorylog", agy_rem)
+            claude_rem = json.loads(claude_settings.read_text(encoding="utf-8"))
+            self.assertEqual(claude_rem["theme"], "dark")
+            self.assertEqual(len(claude_rem["hooks"]["PostCompact"]), 1)
 
 
 if __name__ == "__main__":

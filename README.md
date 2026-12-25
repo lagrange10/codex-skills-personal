@@ -11,11 +11,14 @@ README.md                       本说明
 nacos.config.json               仓库与路径配置
 skill-links.json                Codex 链接契约
 skills/personal/                个人 Skill 唯一信源
+hooks/                          跨 Agent 受管生命周期 Hook 套件（含 memorylog）
 prompts/                        脱敏后的多 Agent 系统提示词与个人子规则
 scripts/                        旧版 PowerShell 工具
 ```
 
-以下是 Git 当前跟踪的个人 Skill，按用途概览；具体使用方式和限制见各自的 `SKILL.md`：
+以下是 Git 当前跟踪的个人 Skill 与受管 Hook 套件，按用途概览；具体使用方式和限制见各自的 `SKILL.md` / `README.md`：
+
+- 受管 Hook 套件：[`memorylog`](hooks/memorylog/README.md)（跨 Codex / Antigravity / Claude Code / Cursor 的“上稳下活”自动化会话记忆闭环，支持自定义存储目录、280 行软归档与压缩后自动回注）。
 
 - 治理与操作：`nacos-skill-in-one`、`personal-computer-control-guide`、`ui-step-index`、`trigger-auto-task`、`windows-drive-space-audit`、`net-guard-kit`、`ipad-agent-setup`、`persona-startup`。
 - 学习与研发：`teach`、`test-skill`、`gof-design-patterns`、`gof-creational-patterns`、`gof-structural-patterns`、`gof-behavioral-patterns`、`p4-diff-guided-explanation`、`cangjie-skill`。
@@ -36,6 +39,13 @@ python -X utf8 <skill-dir>/scripts/manage.py agents link --repo <repo>          
 python -X utf8 <skill-dir>/scripts/manage.py agents link --repo <repo> --apply  # 应用
 python -X utf8 <skill-dir>/scripts/manage.py validate --repo <repo> --all-agents
 python -X utf8 <skill-dir>/scripts/manage.py reconcile --repo <repo>
+
+# 跨 Agent 生命周期 Hooks 托管（非侵入式合并，自动备份原配置）
+python -X utf8 <skill-dir>/scripts/manage.py hooks list --repo <repo>
+python -X utf8 <skill-dir>/scripts/manage.py hooks sync --repo <repo>          # 预览
+python -X utf8 <skill-dir>/scripts/manage.py hooks sync --repo <repo> --apply  # 应用
+python -X utf8 <skill-dir>/scripts/manage.py hooks validate --repo <repo>
+python -X utf8 <skill-dir>/scripts/manage.py hooks remove memorylog --repo <repo> --apply
 
 # 迁移名称、预览删除及上传预检
 python -X utf8 <skill-dir>/scripts/manage.py rename <old> <new> --repo <repo>
