@@ -18,9 +18,9 @@ scripts/                        旧版 PowerShell 工具
 
 以下是 Git 当前跟踪的个人 Skill 与受管 Hook 套件，按用途概览；具体使用方式和限制见各自的 `SKILL.md` / `README.md`：
 
-- 受管 Hook 套件：[`memorylog`](hooks/memorylog/README.md)（跨 Codex / Antigravity / Claude Code / Cursor 的“上稳下活”自动化会话记忆闭环，支持自定义存储目录、280 行软归档与压缩后自动回注）。
+- 受管 Hook 套件：[`memorylog`](hooks/memorylog/README.md)（跨 Codex / Antigravity / Claude Code / Cursor 的“上稳下活”会话记忆闭环，支持配套 `save-memory` 趁热缓存写记忆、自定义存储目录、280 行软归档与压缩后单次无损回注）。
 
-- 治理与操作：`nacos-skill-in-one`、`personal-computer-control-guide`、`ui-step-index`、`trigger-auto-task`、`windows-drive-space-audit`、`net-guard-kit`、`ipad-agent-setup`、`persona-startup`。
+- 治理与操作：`nacos-skill-in-one`、`orca-handoff`、`save-memory`、`personal-computer-control-guide`、`ui-step-index`、`trigger-auto-task`、`windows-drive-space-audit`、`net-guard-kit`、`ipad-agent-setup`、`persona-startup`。
 - 学习与研发：`teach`、`test-skill`、`gof-design-patterns`、`gof-creational-patterns`、`gof-structural-patterns`、`gof-behavioral-patterns`、`p4-diff-guided-explanation`、`cangjie-skill`。
 - 研究与表达：`bbk-research`、`compare-ecommerce-brands`、`html-verify`、`persona-style-kit`、`vesna-style`、`wechat-talk`。
 
