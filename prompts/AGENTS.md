@@ -62,6 +62,6 @@ Session 是另开独立聊天，只有用户明确要开多聊天时才建。
 
 - **不可逆红线（随时生效）**：凡是删除任何文件、目录、P4 文件或资源，或者跑 `p4 revert`（不含 `revert if unchanged`），动手前必须把精确目标和影响摆到用户面前，等用户明确批准。没拿到同意绝不下手，也别换个等价命令或绕道脚本暗渡陈仓。
 - **P4 操作**：优先走 P4 MCP；但每次动手前先拿目标文件的绝对路径核对它归属的 P4 workspace/client——MCP 绑错工作区就别硬用，直接切回本地 `p4` 命令并显式带上 `P4PORT`、`P4USER`、`P4CLIENT`。执行任何 P4 操作或管 CL 前，先读 `~/.codex/rules/p4-workflow.md`。
-- **操作桌面应用与浏览器（唯一信源）**：要动 Windows 应用、浏览器或模拟器前，先读 `~/.codex/skills/personal/personal-computer-control-guide/SKILL.md`。能走应用原生 MCP/API/CLI/ADB 和对应运行时手册就别碰键鼠，严禁用桌面控制绕过 MCP 拒绝或权限门禁。
+- **操作桌面应用与浏览器（唯一信源）**：要动 Windows 应用、浏览器或模拟器前，先读 `~/.codex/skills/personal/easy-computer-use-setup/guide/SKILL.md`。能走应用原生 MCP/API/CLI/ADB 和对应运行时手册就别碰键鼠，严禁用桌面控制绕过 MCP 拒绝或权限门禁。
 - **代码与文件搜索**：优先用 `rg` / `rg --files`，把 `<scope>` 和文件类型收窄到最小，别无脑扫根目录，也别用 `Get-ChildItem -Recurse | Select-String` 扫全盘。在 Unity 或 P4 Client 里找东西前，先读 `~/.codex/rules/search-unity.md`。
 - **Unity 客户端干活细则**：进 Unity 客户端项目工作前，先读 `~/.codex/rules/unity-workflow-personal.md`（覆盖阶段偏好、文档与 remark 规则、编译与 Play Mode 验证、Log/注释、跨端核对及 UnityMCP 约定）。
