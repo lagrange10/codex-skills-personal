@@ -1,0 +1,105 @@
+diff --git a/clients/core/src/runner.rs b/clients/core/src/runner.rs
+index 259c77d..e196336 100644
+--- a/clients/core/src/runner.rs
++++ b/clients/core/src/runner.rs
+@@ -26,6 +26,7 @@ pub struct Args {
+     pub mode: Mode,
+     pub private: Option<String>,
+     pub fake: bool,
++    pub listen: bool,
+     pub seconds: u64,
+ }
+
+@@ -36,6 +37,7 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
+         mode: Mode::DryRun,
+         private: None,
+         fake: false,
++        listen: false,
+         seconds: 30,
+     };
+     let mut it = args.iter();
+@@ -48,6 +50,7 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
+             "--private" => a.private = Some(value()?),
+             "--seconds" => a.seconds = value()?.parse().map_err(|_| "seconds must be a number")?,
+             "--fake" => a.fake = true,
++            "--listen" => a.listen = true,
+             "--help" | "-h" => return Err(USAGE.into()),
+             other => return Err(format!("unknown argument {other}\n{USAGE}")),
+         }
+@@ -63,6 +66,12 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
+     if a.mode == Mode::Drive {
+         return Err("drive mode needs the app's consent flow, which this headless client does not have".into());
+     }
++    if a.listen && a.text.is_some() {
++        return Err("--listen cannot be combined with --text".into());
++    }
++    if a.listen && a.mode == Mode::Background && a.private.is_none() {
++        return Err("--listen in background mode requires --private APP".into());
++    }
+     if a.text.as_ref().is_some_and(|text| text.trim().is_empty()) {
+         return Err("--text needs a non-empty request".into());
+     }
+@@ -70,7 +79,7 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
+ }
+
+ pub const USAGE: &str =
+-    "usage: --fake [--brain URL] [--text TEXT] [--mode dry-run|background|guide] [--private NAME] [--seconds N]";
++    "usage: --fake [--brain URL] [--text TEXT] [--mode dry-run|background|guide] [--private NAME] [--seconds N] [--listen]";
+
+ /// The fake app instance `--private` binds to in fake runs.
+ pub const FAKE_TARGET: TargetBinding = TargetBinding {
+@@ -181,6 +190,7 @@ pub fn run_with_output(
+     output(format!("session {} with {}", created.session, created.brain));
+     c.capture_once()?;
+     let outcome = match &a.text {
++        None if a.listen => listen(&mut c),
+         None => Ok(()), // a connection check
+         Some(text) => {
+             c.send_text(text)?;
+@@ -211,6 +221,24 @@ pub fn run_with_output(
+     outcome
+ }
+
++fn listen<T: Transport>(c: &mut Client<T>) -> Result<(), String> {
++    let mut last_frame = Instant::now();
++    loop {
++        c.poll_user()?;
++        if c.stopped() {
++            return Ok(());
++        }
++        c.pump(Duration::from_millis(100))?;
++        if c.stopped() {
++            return Ok(());
++        }
++        if last_frame.elapsed() >= Duration::from_secs(1) {
++            c.capture_once()?;
++            last_frame = Instant::now();
++        }
++    }
++}
++
+ /// Answer the brain until the task ends. `Ok` when it is done or the user
+ /// pressed Esc twice (their own stop, reported as a line); an error when the
+ /// brain stopped it or `budget` ran out. Polls take the remaining budget, so a
+@@ -315,6 +343,9 @@ mod tests {
+         assert!(parse_args(&s(&["--mode", "drive"])).is_err());
+         assert!(parse_args(&s(&["--mode"])).is_err());
+         assert!(parse_args(&s(&["--bogus"])).is_err());
++        assert!(parse_args(&s(&["--listen", "--text", "hi"])).is_err());
++        assert!(parse_args(&s(&["--listen", "--mode", "background"])).is_err());
++        assert!(parse_args(&s(&["--listen", "--mode", "background", "--private", "FixtureApp"])).unwrap().listen);
+         assert_eq!(
+             parse_args(&s(&["--mode", "background", "--private", "FixtureApp"]))
+                 .unwrap()
+diff --git a/clients/linux/tests/xvfb_e2e.rs b/clients/linux/tests/xvfb_e2e.rs
+index af1783e..a2e3035 100644
+--- a/clients/linux/tests/xvfb_e2e.rs
++++ b/clients/linux/tests/xvfb_e2e.rs
+@@ -221,6 +221,7 @@ fn xvfb_end_to_end() {
+             mode: Mode::DryRun,
+             private: Some("freefall-fixture".into()),
+             fake: false,
++            listen: false,
+             seconds: 20,
+         };
+         assert!(real.monitor.is_some(), "the XInput2 monitor started");

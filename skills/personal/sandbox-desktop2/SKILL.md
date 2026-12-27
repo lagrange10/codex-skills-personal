@@ -7,6 +7,8 @@ metadata:
 
 # Windows Sandbox Desktop 2（DeskDive TCP MCP）
 
+> 已收编为统一入口 `easy-computer-use-setup`（省心电脑控制安装）的子方案 `subplans/sandbox-desktop2/`；需要一键选择并部署 `cua-driver` / `sandbox-desktop2` / `freefall-windows-mcp` 时，优先使用 `easy-computer-use-setup`。本目录保留作直达兼容入口。
+
 这个 Skill 把一套已经实测跑通的“真·桌面 2”部署流程打包成单脚本工具，拿到一台全新的 Windows 专业版/企业版电脑就能复现。核心思路很直接：Windows 自带的 `Win+Tab` 虚拟桌面只是隐藏窗口，底层仍然共用同一个前台焦点和键鼠缓冲，无法阻止自动化操作抢焦点；把 `DeskDive`（不到 25 MiB 的 Rust 原生桌面控制 MCP）放进 **Windows Sandbox** 里，再通过 **TCP 长连接**接回宿主机 Agent，才能既放开自动化权限、又不碰宿主机桌面 1 的焦点。
 
 ## 先跑环境预检
