@@ -9,13 +9,13 @@ description: 控制 Windows 桌面应用、浏览器或 Android 模拟器时使�
 
 ## 授权门禁与不能调用的情况
 
-已有 MCP 的软件优先使用其原生 MCP 能力；仅在确认 MCP 不存在或不支持目标能力时，才将桌面控制作为 fallback。按用户常驻授权，原生桌面控制采用“平时后台、需要时智能升前台”的分级路由：
+已有 MCP 的软件优先使用其原生 MCP 能力；仅在确认 MCP 不存在或不支持目标能力时，才将桌面控制作为 fallback。三个安装子方案（`cua-driver` / `sandbox-desktop2` / `freefall-windows-mcp`）允许用户按需只装其中任意部分；Agent 执行时**只从当前机器实际已安装且当前会话可用的子方案里选择**，未安装的子方案直接跳过，不要假设三个都已装齐。按用户常驻授权，原生桌面控制采用“平时后台、需要时智能升前台”的分级路由：
 
-- **非侵入通道（直接自主执行，无需暂停审批）**：
+- **非侵入通道（直接自主执行，无需暂停审批，按实际已安装子集选用）**：
   - **只读观测（不抢焦点、不动鼠标键盘）**：应用 MCP 超时或无响应时，直接截屏或读取窗口状态确认是否被原生弹窗/界面阻塞。
-  - **`cua-driver` 后台直驱（首选宿主机通道，`mcp --allow-foreground`）**：直接在宿主机通过 UIA 控件模式和后台窗口消息操作已打开、已登录的目标应用，不动物理鼠标、不抢前台焦点，可自主直接执行（新机安装见 `easy-computer-use-setup`）。
-  - **`sandbox-desktop2` 隔离桌面 2（Windows Sandbox + DeskDive TCP）**：需要放开完整真实键鼠权限、又不想对桌面 1 产生任何焦点干扰时，直接切换到该独立桌面窗口执行（新机安装见 `easy-computer-use-setup`）。
-  - **Freefall 后台替身（`freefall-windows-mcp`）**：在已安装 Freefall 的机器上同样可作为窗口级后台替身自主执行（新机安装见 `easy-computer-use-setup`）。
+  - **`cua-driver` 后台直驱（若已安装，宿主机首选，`mcp --allow-foreground`）**：直接在宿主机通过 UIA 控件模式和后台窗口消息操作已打开、已登录的目标应用，不动物理鼠标、不抢前台焦点，可自主直接执行（按需安装见上一级 `easy-computer-use-setup`）。
+  - **`sandbox-desktop2` 隔离桌面 2（若已安装，Windows Sandbox + DeskDive TCP）**：需要放开完整真实键鼠权限、又不想对桌面 1 产生任何焦点干扰时，直接切换到该独立桌面窗口执行（按需安装见上一级 `easy-computer-use-setup`）。
+  - **Freefall 后台替身（若已安装，`freefall-windows-mcp`）**：在已安装 Freefall 的机器上同样可作为窗口级后台替身自主执行（按需安装见上一级 `easy-computer-use-setup`）。
 - **智能升前台（已获默认放权，按需触发）**：当 `cua-driver` 后台通道返回 `background_unavailable`，或 XAML/Electron/WPF/画布控件确实忽略后台消息时，Agent 可直接升级为 `delivery_mode:"foreground"`（必要时先 `bring_to_front`）完成该步操作，操作结束后尽量把焦点切回用户原有的前台窗口；不需要再为普通点击、切窗或输入逐次停下来确认。
 - **始终保留的安全红线**：涉及删除文件、付款下单、发送对外消息、修改账号/安全设置或覆盖用户已有未保存内容等不可逆操作时，仍须先向用户确认；测试或新建内容前碰到 Win11 新版记事本等多标签应用时，必须先新建空白标签页，避免覆写用户正在打开的活动标签。
 
@@ -28,7 +28,7 @@ description: 控制 Windows 桌面应用、浏览器或 Android 模拟器时使�
 1. 识别目标应用和当前运行上下文，查询该应用是否存在可用 MCP 及是否支持目标能力；浏览器任务固定使用 Microsoft Edge 的浏览器 API，不先初始化原生桌面控制。
 2. 查询并加载该应用对应的运行时手册或操作 Skill（若运行时手册已针对用户意图给出最优 UE 路径，直接按手册执行，无需额外做 MCP 探索）。
 3. 优先使用应用原生 MCP、API、CLI、ADB 或其他已授权命令执行操作，并用同一权威通道验证结果。
-4. 仅在确认 MCP 不存在或不支持目标能力时，才按上述分级规则使用桌面控制作为 fallback：宿主机已登录应用先走 `cua-driver` 后台通道（必要时可搭配 `sandbox-desktop2` 隔离重度真鼠键操作，或已安装的 `freefall-windows-mcp`），遇到 `background_unavailable` 或控件拒绝后台输入时智能升到 `delivery_mode:"foreground"` 并尽量恢复原焦点；即使进入桌面控制流程，中间可由 MCP 完成的步骤仍须使用 MCP。
+4. 仅在确认 MCP 不存在或不支持目标能力时，才按上述分级规则从**本机实际已安装且可用的通道**中选择桌面控制作为 fallback：有 `cua-driver` 时宿主机已登录应用先走其后台通道（遇 `background_unavailable` 或控件拒绝后台输入时智能升到 `delivery_mode:"foreground"` 并尽量恢复原焦点）；需要完全不碰桌面 1 且已装 `sandbox-desktop2` 时切入隔离桌面 2；只有 `freefall-windows-mcp` 时就用 Freefall 后台替身；一个可用通道都没有时，再提示用户按需从 `easy-computer-use-setup` 选装对应子方案（不要强制全装）。即使进入桌面控制流程，中间可由 MCP 完成的步骤仍须使用 MCP。
 5. 若 MCP 已存在，但返回当前状态不允许、参数错误、权限不足、操作失败或验证失败，禁止直接切换到桌面控制；应先按该应用运行时手册处理、重试或报告阻塞原因。
 6. 每次桌面操作前读取当前窗口状态；操作后立即刷新状态，不复用过期的坐标或元素索引。
 7. 只在 `workflows/` 中存在匹配且已验证的流程卡时直接复用；未命中时在已知边界内探索。
