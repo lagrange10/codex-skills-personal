@@ -599,6 +599,128 @@ class NacosSkillInOneTests(unittest.TestCase):
             rv_after = run_py("manage.py", "rules", "validate", "--repo", str(repo_a), "--local-config", str(local_cfg))
             self.assertEqual(rv_after.returncode, 0, rv_after.stdout + rv_after.stderr)
 
+    def test_rules_drift_detection_alternate_refs_and_diff(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="nacos-rules-drift-") as tmp:
+            base = Path(tmp)
+            _, repo_a = init_bare_and_device_a(base)
+            repo_rules = repo_a / "prompts" / "rules"
+            repo_rules.mkdir(parents=True)
+            expr_repo = repo_rules / "expression-style.md"
+            expr_repo.write_text("# Expression\n- Lively line 1.\n- Lively line 2.\n", encoding="utf-8")
+            code_repo = repo_rules / "coding-style.md"
+            code_repo.write_text("# Coding\n- Repo old.\n", encoding="utf-8")
+            sync_repo = repo_rules / "search-unity.md"
+            sync_repo.write_text("# Search\n- Same.\n", encoding="utf-8")
+            (repo_rules / "p4-workflow.md").write_text("# P4\n- Untracked.\n", encoding="utf-8")
+
+            local_rules = base / "local-rules"
+            local_rules.mkdir()
+            expr_stale = local_rules / "expression-style.md"
+            expr_stale.write_text("# Expression\n- Old copy.\n", encoding="utf-8")
+            code_local = local_rules / "coding-style.md"
+            code_local.write_text("# Coding\n- Local newer.\n", encoding="utf-8")
+            sync_local = local_rules / "search-unity.md"
+            sync_local.write_bytes(b"# Search\n- Same.\r\n")
+            bbk_local = local_rules / "bbk-personal.md"
+            bbk_local.write_text("# BBK\n- Local only.\n", encoding="utf-8")
+
+            codex_skills = base / "codex" / "skills" / "personal"
+            agy_skills = base / "gemini" / "config" / "skills"
+            codex_skills.mkdir(parents=True)
+            agy_skills.mkdir(parents=True)
+            codex_agents = base / "codex" / "AGENTS.md"
+            codex_agents.write_text(f"Read `{expr_stale.as_posix()}` before writing.\n", encoding="utf-8")
+            agy_gemini = base / "gemini" / "config" / "GEMINI.md"
+            agy_gemini.write_text("# Gemini\n", encoding="utf-8")
+
+            local_cfg = base / "nacos.local.json"
+            local_cfg.write_text(
+                json.dumps(
+                    {
+                        "schemaVersion": 1,
+                        "agents": {
+                            "codex": {
+                                "enabled": True,
+                                "skillsRoot": str(codex_skills),
+                                "detectRoot": str(base / "codex"),
+                                "ruleFile": str(codex_agents),
+                                "ruleMode": "marker-block",
+                            },
+                            "antigravity": {
+                                "enabled": True,
+                                "skillsRoot": str(agy_skills),
+                                "detectRoot": str(base / "gemini"),
+                                "ruleFile": str(agy_gemini),
+                                "ruleMode": "marker-block",
+                            },
+                        },
+                        "sharedRules": [
+                            {"id": "expression-style", "title": "Expr", "path": str(expr_repo)},
+                            {"id": "coding-style", "title": "Code", "path": str(code_local)},
+                            {"id": "search-unity", "title": "Search", "path": str(sync_local)},
+                            {"id": "bbk-personal", "title": "BBK", "path": str(bbk_local)},
+                        ],
+                    },
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
+
+            sync_res = run_py("manage.py", "rules", "sync", "--repo", str(repo_a), "--local-config", str(local_cfg), "--apply")
+            self.assertEqual(sync_res.returncode, 0, sync_res.stdout + sync_res.stderr)
+            sync_data = json.loads(sync_res.stdout)
+            statuses = {item["id"]: item["status"] for item in sync_data["ruleDrift"]}
+            self.assertEqual(
+                statuses,
+                {
+                    "expression-style": "same-file",
+                    "coding-style": "drifted",
+                    "search-unity": "in-sync",
+                    "bbk-personal": "local-only",
+                },
+            )
+            self.assertEqual(sync_data["untrackedRepoRules"], [((repo_rules / "p4-workflow.md").resolve()).as_posix()])
+            self.assertEqual(sync_data["agents"]["codex"]["alternateRefs"], {"expression-style": [expr_stale.resolve().as_posix()]})
+            self.assertTrue(any("coding-style" in w for w in sync_data["warnings"]))
+            self.assertTrue(any("expression-style" in w and "同名规则副本" in w for w in sync_data["warnings"]))
+
+            val_soft = run_py("manage.py", "rules", "validate", "--repo", str(repo_a), "--local-config", str(local_cfg))
+            self.assertEqual(val_soft.returncode, 0, val_soft.stdout + val_soft.stderr)
+            val_soft_data = json.loads(val_soft.stdout)
+            self.assertEqual(val_soft_data["status"], "ok")
+            self.assertTrue(val_soft_data["warnings"])
+
+            val_strict = run_py("manage.py", "rules", "validate", "--repo", str(repo_a), "--local-config", str(local_cfg), "--strict")
+            self.assertEqual(val_strict.returncode, 1)
+            val_strict_data = json.loads(val_strict.stdout)
+            self.assertEqual(val_strict_data["status"], "failed")
+            self.assertTrue(any("coding-style" in i for i in val_strict_data["issues"]))
+
+            diff_res = run_py("manage.py", "rules", "diff", "--repo", str(repo_a), "--local-config", str(local_cfg), "--id", "coding-style")
+            self.assertEqual(diff_res.returncode, 0, diff_res.stdout + diff_res.stderr)
+            diff_data = json.loads(diff_res.stdout)
+            self.assertEqual(diff_data["count"], 1)
+            self.assertIn("- Local newer.", diff_data["diffs"][0]["diff"])
+            self.assertIn("- Repo old.", diff_data["diffs"][0]["diff"])
+
+            # Ensure rules diff never overwrites the local file
+            self.assertIn("Local newer.", code_local.read_text(encoding="utf-8"))
+
+            # update-personal-skills.py surfaces rulesWarnings on read-only drift check
+            run_py("manage.py", "agents", "link", "--repo", str(repo_a), "--local-config", str(local_cfg), "--apply", check=True)
+            upd = run_py(
+                "update-personal-skills.py",
+                "--repo",
+                str(repo_a),
+                "--local-config",
+                str(local_cfg),
+                "--codex-skills-root",
+                str(codex_skills.parent),
+            )
+            self.assertEqual(upd.returncode, 0, upd.stdout + upd.stderr)
+            self.assertIn("rulesWarnings", upd.stdout)
+            self.assertIn("coding-style", upd.stdout)
+
     def test_managed_hooks_sync_validate_remove_preserves_external_hooks(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)

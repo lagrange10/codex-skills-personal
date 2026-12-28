@@ -73,6 +73,8 @@ python -X utf8 <skill-dir>/scripts/manage.py validate --repo <repo> --all-agents
 python -X utf8 <skill-dir>/scripts/manage.py rules sync --repo <repo>
 python -X utf8 <skill-dir>/scripts/manage.py rules sync --repo <repo> --apply
 python -X utf8 <skill-dir>/scripts/manage.py rules validate --repo <repo>
+python -X utf8 <skill-dir>/scripts/manage.py rules validate --repo <repo> --strict
+python -X utf8 <skill-dir>/scripts/manage.py rules diff --repo <repo> [--id <rule-id>]
 python -X utf8 <skill-dir>/scripts/manage.py hooks list --repo <repo>
 python -X utf8 <skill-dir>/scripts/manage.py hooks sync --repo <repo>
 python -X utf8 <skill-dir>/scripts/manage.py hooks sync --repo <repo> --apply
@@ -82,7 +84,7 @@ python -X utf8 <skill-dir>/scripts/manage.py hooks remove <hook-id> --repo <repo
 
 此外，未入 Git 的本机配置 `nacos.local.json` 还支持三项纯本机治理配置（绝不随公开仓库推送）：
 - `extraSkills`：登记含公司/本机私密上下文、不宜上传公开仓库的本地 Skill（`name` + `source` + 可选 `agents`），由 `agents link` 和 `validate --all-agents` 与仓库 Skill 一起建 Junction 并校验。
-- `sharedRules`：登记共享个人规则文件（`id`、`title`、`path`、`when`、`note`、可选 `agents`），由 `rules sync [--apply]` 以幂等受管区块写入各 harness 的全局规则入口（Codex `AGENTS.md`、Claude Code `CLAUDE.md`、Antigravity `GEMINI.md`、Cursor `~/.cursor/rules/nacos-shared-rules.md`），自动识别已有引用与 `@` include 防重复，并由 `rules validate` 统一验收。
+- `sharedRules`：登记共享个人规则文件（`id`、`title`、`path`、`when`、`note`、可选 `agents`），由 `rules sync [--apply]` 以幂等受管区块写入各 harness 的全局规则入口（Codex `AGENTS.md`、Claude Code `CLAUDE.md`、Antigravity `GEMINI.md`、Cursor `~/.cursor/rules/nacos-shared-rules.md`），自动识别已有引用与 `@` include 防重复；同时自动对比仓库 `prompts/rules/*.md` 检测本地副本漂移（含行号与哈希），并告警入口文件里残留的同名旧副本路径！默认 `rules validate` 把漂移标为 `warnings` 不误伤刻意保留的本地新版，加 `--strict` 可把漂移升为失败；看差异直接跑只读 `rules diff [--id <rule-id>]`，先看清再决定留哪边，绝不自动覆盖！`update-personal-skills.py` 同步完成后也会顺手附带只读规则漂移提醒。
 - `managedHooks`：登记启用的仓库 Hook 套件（信源位于 `<repo>/hooks/<id>/hook.json`，支持 `id`、`enabled`、`agents`、`options` 如 `memoryRoot` / `maxLines` / `summarizer`），由 `hooks sync [--apply]` 按各 Agent 配置格式非侵入式精准 upsert（自动备份原配置，100% 保留 `orca`、`persona` 等外部钩子），由 `hooks validate` 校验完整性与目录可写性，由 `hooks remove <id> --apply` 精准摘除。
 
 也可直接调用底层 `scripts/migrate-agent-skills.py` 对任意自定义源和目标目录预览/应用（`--source`、`--canonical-root`、`--destination`、`--max-depth`、`--skill`、`--exclude`、`--agent-id`、`--apply`）。完成后再次预览以验证幂等性。

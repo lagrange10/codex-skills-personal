@@ -103,6 +103,14 @@ def main():
         )
         if check.returncode:
             return 2
+
+    if use_multi:
+        local_data = manage.load_local_config(repo, args.local_config)
+        shared_rules = manage.resolve_shared_rules(repo, local_data)
+        if shared_rules:
+            rule_drift, rule_warnings, _ = manage.inspect_rule_drift(repo, shared_rules)
+            if rule_warnings:
+                print(json.dumps({"rulesWarnings": rule_warnings, "ruleDrift": rule_drift}, ensure_ascii=False, indent=2))
     return result.returncode
 
 

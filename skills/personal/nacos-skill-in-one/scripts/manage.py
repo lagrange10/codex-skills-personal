@@ -1,4 +1,6 @@
 import argparse
+import datetime
+import difflib
 import hashlib
 import importlib.util
 import json
@@ -801,6 +803,118 @@ def resolve_shared_rules(repo: Path, local_data: dict) -> list[dict]:
     return items
 
 
+def _normalized_text_sha256(path: Path) -> tuple[str, int, str]:
+    text = path.read_text(encoding="utf-8-sig").replace("\r\n", "\n").replace("\r", "\n")
+    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
+    return digest, len(text.splitlines()), text
+
+
+def _iso_mtime(path: Path) -> str:
+    return datetime.datetime.fromtimestamp(path.stat().st_mtime, tz=datetime.timezone.utc).astimezone().isoformat(timespec="seconds")
+
+
+def inspect_rule_drift(repo: Path, shared_rules: list[dict]) -> tuple[list[dict], list[str], list[str]]:
+    """Compare configured sharedRules against <repo>/prompts/rules/*.md (read-only)."""
+    repo_rules_dir = repo / "prompts" / "rules"
+    repo_rules = (
+        {p.name: p.resolve() for p in sorted(repo_rules_dir.glob("*.md")) if p.is_file()}
+        if repo_rules_dir.is_dir()
+        else {}
+    )
+    drift_items: list[dict] = []
+    warnings: list[str] = []
+    matched_names: set[str] = set()
+
+    for rule in shared_rules:
+        resolved: Path = rule["resolvedPath"]
+        name = resolved.name
+        repo_path = repo_rules.get(name)
+        item: dict = {
+            "id": rule["id"],
+            "path": resolved.as_posix(),
+            "repoPath": repo_path.as_posix() if repo_path else None,
+        }
+        if not rule["exists"]:
+            item["status"] = "missing-source"
+            drift_items.append(item)
+            continue
+        if repo_path is None:
+            item["status"] = "local-only"
+            drift_items.append(item)
+            continue
+        matched_names.add(name)
+        if same_path(resolved.resolve(), repo_path):
+            item["status"] = "same-file"
+            drift_items.append(item)
+            continue
+        local_hash, local_lines, _ = _normalized_text_sha256(resolved)
+        repo_hash, repo_lines, _ = _normalized_text_sha256(repo_path)
+        item.update({
+            "localSha256": local_hash,
+            "repoSha256": repo_hash,
+            "localLines": local_lines,
+            "repoLines": repo_lines,
+            "localMtime": _iso_mtime(resolved),
+            "repoMtime": _iso_mtime(repo_path),
+        })
+        if local_hash == repo_hash:
+            item["status"] = "in-sync"
+        else:
+            item["status"] = "drifted"
+            warnings.append(
+                f"规则 {rule['id']} 与仓库同名文件不一致：{resolved.as_posix()} ({local_lines} 行, {local_hash}) "
+                f"vs {repo_path.as_posix()} ({repo_lines} 行, {repo_hash})；"
+                f"先运行 rules diff --id {rule['id']} 确认保留哪边"
+            )
+        drift_items.append(item)
+
+    untracked_repo_rules = sorted(
+        repo_rules[name].as_posix() for name in repo_rules if name not in matched_names
+    )
+    return drift_items, warnings, untracked_repo_rules
+
+
+def find_alternate_rule_refs(text: str, rule_path: Path, *, base_dir: Path, depth: int = 1, _seen: set[str] | None = None) -> list[str]:
+    """Detect references to another copy sharing the same filename (e.g. stale local copy)."""
+    if _seen is None:
+        _seen = set()
+    target_name = re.escape(rule_path.name)
+    try:
+        canonical = rule_path.resolve()
+    except OSError:
+        canonical = rule_path
+    ref_re = re.compile(rf"(?i)(?:[A-Za-z]:[\\/]|~[\\/]|\.?\.?[\\/])[^\s`'\"<>|()\[\]{{}};,]*?{target_name}(?=$|[\s`'\"<>|()\[\]{{}};,:])")
+    found: list[str] = []
+    for match in ref_re.finditer(text):
+        raw = match.group(0)
+        cand = Path(raw.replace("%USERPROFILE%", str(Path.home()))).expanduser()
+        if not cand.is_absolute():
+            cand = base_dir / cand
+        try:
+            cand = cand.resolve()
+        except OSError:
+            cand = Path(os.path.normpath(str(cand)))
+        if not same_path(cand, canonical):
+            key = os.path.normcase(cand.as_posix())
+            if key not in _seen:
+                _seen.add(key)
+                found.append(cand.as_posix())
+    if depth <= 0:
+        return found
+    for match in AT_INCLUDE_RE.finditer(text):
+        inc_raw = match.group(1).strip()
+        inc_path = Path(inc_raw.replace("%USERPROFILE%", str(Path.home()))).expanduser()
+        if not inc_path.is_absolute():
+            inc_path = (base_dir / inc_path).resolve()
+        if inc_path.is_file():
+            try:
+                inc_text = inc_path.read_text(encoding="utf-8-sig")
+            except OSError:
+                continue
+            found.extend(find_alternate_rule_refs(inc_text, rule_path, base_dir=inc_path.parent, depth=depth - 1, _seen=_seen))
+    return found
+
+
 def rules_sync(args):
     repo = args.repo.resolve(strict=True)
     local_data = load_local_config(repo, args.local_config)
@@ -813,6 +927,7 @@ def rules_sync(args):
     )
 
     missing_sources = [r["path"] for r in shared_rules if not r["exists"]]
+    rule_drift, warnings, untracked_repo_rules = inspect_rule_drift(repo, shared_rules)
     report = {}
     has_errors = bool(missing_sources)
     for name, info in sorted(targets.items()):
@@ -826,11 +941,19 @@ def rules_sync(args):
 
         already_referenced = []
         needed = []
+        alternate_refs = {}
         for rule in applicable:
             if text_references_rule(unmanaged_text, rule["resolvedPath"], base_dir=rule_file.parent):
                 already_referenced.append(rule["id"])
             else:
                 needed.append(rule)
+            alt = find_alternate_rule_refs(unmanaged_text, rule["resolvedPath"], base_dir=rule_file.parent)
+            if alt:
+                alternate_refs[rule["id"]] = alt
+                warnings.append(
+                    f"[{name}] {rule_file.as_posix()} 仍引用了另一份同名规则副本 {rule['id']}：{', '.join(alt)}"
+                    f"（当前配置信源为 {rule['resolvedPath'].as_posix()}）"
+                )
 
         new_text = compute_rule_file_update(existing_text, needed, rule_mode)
         changed = new_text != existing_text
@@ -844,12 +967,16 @@ def rules_sync(args):
             "exists": rule_file.is_file(),
             "alreadyReferenced": already_referenced,
             "managedRules": [r["id"] for r in needed],
+            "alternateRefs": alternate_refs,
             "status": "updated" if (args.apply and changed) else ("would-update" if changed else "up-to-date"),
         }
 
     print(json.dumps({
         "apply": args.apply,
         "missingRuleSources": missing_sources,
+        "ruleDrift": rule_drift,
+        "untrackedRepoRules": untracked_repo_rules,
+        "warnings": warnings,
         "agents": report,
     }, ensure_ascii=False, indent=2))
     return 1 if has_errors else 0
@@ -871,6 +998,12 @@ def rules_validate(args):
         if not r["exists"]:
             issues.append(f"共享规则源文件不存在：{r['resolvedPath']}")
 
+    rule_drift, warnings, untracked_repo_rules = inspect_rule_drift(repo, shared_rules)
+    if args.strict:
+        for item in rule_drift:
+            if item["status"] == "drifted":
+                issues.append(f"共享规则与仓库同名文件漂移：{item['id']} ({item['path']} vs {item['repoPath']})")
+
     agent_reports = {}
     for name, info in sorted(targets.items()):
         rule_file: Path | None = info.get("ruleFile")
@@ -878,26 +1011,69 @@ def rules_validate(args):
             continue
         applicable = [r for r in shared_rules if r["exists"] and (not r["agents"] or name in r["agents"])]
         existing_text = rule_file.read_text(encoding="utf-8-sig") if rule_file.is_file() else ""
+        unmanaged_text = strip_managed_rules_block(existing_text)
         covered = []
         missing = []
+        alternate_refs = {}
         for rule in applicable:
             if rule_file.is_file() and text_references_rule(existing_text, rule["resolvedPath"], base_dir=rule_file.parent):
                 covered.append(rule["id"])
             else:
                 missing.append(rule["id"])
                 issues.append(f"[{name}] 全局规则入口缺少指针 {rule['id']}：{rule_file}")
+            if rule_file.is_file():
+                alt = find_alternate_rule_refs(unmanaged_text, rule["resolvedPath"], base_dir=rule_file.parent)
+                if alt:
+                    alternate_refs[rule["id"]] = alt
+                    warnings.append(
+                        f"[{name}] {rule_file.as_posix()} 仍引用了另一份同名规则副本 {rule['id']}：{', '.join(alt)}"
+                        f"（当前配置信源为 {rule['resolvedPath'].as_posix()}）"
+                    )
         agent_reports[name] = {
             "ruleFile": str(rule_file),
             "covered": covered,
             "missing": missing,
+            "alternateRefs": alternate_refs,
         }
 
     print(json.dumps({
         "status": "failed" if issues else "ok",
         "issues": issues,
+        "warnings": warnings,
+        "ruleDrift": rule_drift,
+        "untrackedRepoRules": untracked_repo_rules,
         "agents": agent_reports,
     }, ensure_ascii=False, indent=2))
     return 1 if issues else 0
+
+
+def rules_diff(args):
+    repo = args.repo.resolve(strict=True)
+    local_data = load_local_config(repo, args.local_config)
+    shared_rules = resolve_shared_rules(repo, local_data)
+    wanted = set(args.id or [])
+    drift_items, _, _ = inspect_rule_drift(repo, shared_rules)
+    diffs = []
+    for item in drift_items:
+        if wanted and item["id"] not in wanted:
+            continue
+        if item["status"] != "drifted":
+            continue
+        local_path = Path(item["path"])
+        repo_path = Path(item["repoPath"])
+        _, _, local_text = _normalized_text_sha256(local_path)
+        _, _, repo_text = _normalized_text_sha256(repo_path)
+        unified = "".join(
+            difflib.unified_diff(
+                local_text.splitlines(keepends=True),
+                repo_text.splitlines(keepends=True),
+                fromfile=item["path"],
+                tofile=item["repoPath"],
+            )
+        )
+        diffs.append({**item, "diff": unified})
+    print(json.dumps({"count": len(diffs), "diffs": diffs}, ensure_ascii=False, indent=2))
+    return 0
 
 
 def bootstrap(args):
@@ -1451,9 +1627,16 @@ def main():
     pr = rules_sub.add_parser("validate")
     pr.add_argument("--repo", type=Path, required=True)
     pr.add_argument("--agent", action="append", default=[], help="Target agent ID; repeat or omit for all enabled agents")
+    pr.add_argument("--strict", action="store_true", help="Fail if a sharedRule diverges from <repo>/prompts/rules/<name>")
     pr.add_argument("--local-config", type=Path)
     pr.add_argument("--codex-skills-root", type=Path)
     pr.set_defaults(fn=rules_validate)
+
+    pr = rules_sub.add_parser("diff")
+    pr.add_argument("--repo", type=Path, required=True)
+    pr.add_argument("--id", action="append", default=[], help="Filter by sharedRule id")
+    pr.add_argument("--local-config", type=Path)
+    pr.set_defaults(fn=rules_diff)
 
     p_hooks = sub.add_parser("hooks")
     hooks_sub = p_hooks.add_subparsers(dest="hooks_command", required=True)
