@@ -60,6 +60,28 @@ def invoke_hook(
 
 
 class MemoryLogTests(unittest.TestCase):
+    def test_codex_compaction_ignores_only_the_duplicate_summary(self) -> None:
+        def reply(text):
+            return {"type": "response_item", "payload": {"type": "message", "role": "assistant", "content": text}}
+
+        summary = "Previous command failed. " + "x" * 1700
+        compacted = {"type": "compacted", "payload": {"message": "Another language model started to solve this problem ...\n" + summary}}
+        usage = [{"type": "token_usage_record"}, {"type": "event_msg", "payload": {"type": "token_count"}}]
+        real = "The first attempt failed. The retry worked."
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "rollout.jsonl"
+            for records, expected in [
+                ([reply(summary), *usage, compacted], []),
+                ([reply(real), reply(summary), *usage, compacted, reply(summary)], [real, summary[:1600]]),
+                ([reply(summary + "!"), compacted], [summary[:1600]]),
+                ([reply(real), compacted], [real]),
+                ([reply(summary), {"type": "turn_context"}, compacted], [summary[:1600]]),
+            ]:
+                path.write_text("".join(json.dumps(record) + "\n" for record in records), encoding="utf-8")
+                events, offset = core.read_incremental_transcript(path, "codex", 0)
+                self.assertEqual([event["text"] for event in events], expected)
+                self.assertEqual(offset, path.stat().st_size)
+
     def test_codex_lifecycle_byte_stable_prefix_and_reinject(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)

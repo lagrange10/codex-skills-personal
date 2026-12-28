@@ -449,6 +449,7 @@ def read_incremental_transcript(
     offset = 0 if start_offset < 0 or start_offset > size else start_offset
     events: list[dict[str, str]] = []
     seen_recent: set[tuple[str, str]] = set()
+    codex_reply = ""
     new_offset = offset
 
     with transcript_path.open("rb") as fh:
@@ -464,9 +465,11 @@ def read_incremental_transcript(
             try:
                 obj = json.loads(raw_line.decode("utf-8", errors="replace"))
             except Exception:
+                codex_reply = ""
                 new_offset = fh.tell()
                 continue
             if not isinstance(obj, dict):
+                codex_reply = ""
                 new_offset = fh.tell()
                 continue
 
@@ -481,6 +484,23 @@ def read_incremental_transcript(
 
             parsed: tuple[str, str] | None
             if agent == "codex":
+                # Codex also writes its native summary as an assistant reply before compacted.
+                # Only token accounting may intervene. Compare the full text before truncation.
+                if codex_reply:
+                    kind = obj.get("type")
+                    payload = obj.get("payload")
+                    if kind == "token_usage_record" or (
+                        kind == "event_msg" and isinstance(payload, dict) and payload.get("type") == "token_count"
+                    ):
+                        continue
+                    if kind == "compacted" and isinstance(payload, dict):
+                        message = payload.get("message")
+                        if isinstance(message, str) and message.startswith("Another language model started to solve this problem "):
+                            message = message.partition("\n")[2]
+                        if message == codex_reply:
+                            duplicate = events.pop()
+                            seen_recent.remove(("assistant", duplicate["text"][:120]))
+                    codex_reply = ""
                 parsed = _parse_codex_record(obj)
             elif agent == "antigravity":
                 parsed = _parse_antigravity_record(obj)
@@ -498,6 +518,8 @@ def read_incremental_transcript(
                 continue
             seen_recent.add(sig)
             events.append({"role": role, "text": cleaned[:1600]})
+            if agent == "codex" and obj.get("type") == "response_item" and role == "assistant":
+                codex_reply = text
 
     # Keep the latest events within max_chars budget
     trimmed: list[dict[str, str]] = []
