@@ -171,6 +171,24 @@ class GitHubDescriptionTests(unittest.TestCase):
 
 
 class NacosSkillInOneTests(unittest.TestCase):
+    def test_memorylog_python_launcher(self) -> None:
+        import hooks_manager
+
+        repo = SCRIPTS_DIR.parents[3]
+        manifest = hooks_manager.discover_repo_hooks(repo)["memorylog"]
+        for python, powershell in (
+            ("C:/Python/python.exe", "C:/Python/python.exe"),
+            ("C:/O'Brien Tools/python.exe", "& 'C:/O''Brien Tools/python.exe'"),
+        ):
+            ctx = hooks_manager.build_render_context(repo, manifest, {"python": python})
+            for agent in ("codex", "antigravity"):
+                spec = manifest["agents"][agent]
+                data = hooks_manager.compute_agent_hooks_update({}, spec["format"], manifest, spec, ctx)
+                expected = powershell if agent == "codex" and os.name == "nt" else f'"{python}"'
+                for event in spec["events"]:
+                    handlers = data["hooks"][event][0]["hooks"] if agent == "codex" else data[spec["hookKey"]][event]
+                    self.assertEqual(handlers[0]["command"].split(" -X utf8 ")[0], expected)
+
     def test_scripts_compile_cleanly(self) -> None:
         for name in ("manage.py", "hooks_manager.py", "migrate-agent-skills.py", "safe-sync.py", "update-personal-skills.py"):
             py_compile.compile(str(SCRIPTS_DIR / name), doraise=True)

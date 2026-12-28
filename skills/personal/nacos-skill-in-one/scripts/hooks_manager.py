@@ -6,6 +6,7 @@ import copy
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import sys
 import time
@@ -236,6 +237,16 @@ def compute_agent_hooks_update(
         return updated
 
     if hooks_format == "codex-hooks":
+        if os.name == "nt" and manifest["id"] == "memorylog":
+            # PowerShell treats a quoted executable as a string unless invoked with &.
+            python = ctx["python"]
+            quoted = f'"{python}" '
+            launcher = python if re.fullmatch(r"[\w./:-]+", python) else "& '" + python.replace("'", "''") + "'"
+            for handlers in rendered_events.values():
+                for handler in handlers:
+                    command = handler["command"]
+                    if command.startswith(quoted):
+                        handler["command"] = launcher + " " + command[len(quoted):]
         updated["hooks"] = _upsert_grouped_events(
             updated.get("hooks") or {},
             rendered_events,
