@@ -1,6 +1,11 @@
 {
   "schemaVersion": 1,
-  "extraSkills": [],
+  "extraSkills": [
+    {
+      "name": "easy-computer-use-setup",
+      "source": "setup/easy-computer-use-setup"
+    }
+  ],
   "sharedRules": [
     {
       "id": "personal-expression-style",

@@ -4,6 +4,7 @@
   "destinationRoot": "%USERPROFILE%/.codex/skills/personal",
   "linkType": "junction",
   "localOnlySkills": [
+    "easy-computer-use-setup",
     "grilling",
     "karpathy-guidelines",
     "seatalk-spark-brief"
