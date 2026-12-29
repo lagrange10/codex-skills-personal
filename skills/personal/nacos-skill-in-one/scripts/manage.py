@@ -1563,6 +1563,269 @@ def hooks_remove_cmd(args):
     return code
 
 
+PROFILE_SENSITIVE_KEYWORDS = ("bbk", "company", "secret", "token", "credential", "password", "private", "internal")
+PROFILE_DRIVE_PATH_RE = re.compile(r"^[a-zA-Z]:[\\/]")
+
+
+def _portable_path(repo: Path, raw_path: str, *, include_home: bool = False) -> tuple[str | None, str | None]:
+    """Convert a local path to a repo-relative POSIX path (or ~/ path when opted in)."""
+    resolved = resolve(repo, raw_path)
+    repo_root = repo.resolve()
+    try:
+        rel = resolved.resolve().relative_to(repo_root)
+        return rel.as_posix(), None
+    except ValueError:
+        pass
+    if not include_home:
+        return None, "external-local-path"
+    home_root = Path.home().resolve()
+    try:
+        rel_home = resolved.resolve().relative_to(home_root)
+    except ValueError:
+        return None, "outside-repo-and-home"
+    candidate = "~/" + rel_home.as_posix()
+    lower = candidate.lower()
+    if any(kw in lower for kw in PROFILE_SENSITIVE_KEYWORDS):
+        return None, "sensitive-keyword"
+    return candidate, None
+
+
+def _profile_path(repo: Path, override: Path | None = None) -> Path:
+    return override.expanduser().resolve() if override else (repo / "nacos.profile.json")
+
+
+def _is_machine_local_option(repo: Path, value: object) -> bool:
+    if not isinstance(value, str):
+        return False
+    text = value.strip()
+    if not text:
+        return False
+    if PROFILE_DRIVE_PATH_RE.match(text) or text.startswith(("\\\\", "/")):
+        try:
+            resolve(repo, text).resolve().relative_to(repo.resolve())
+            return False
+        except ValueError:
+            return True
+    return False
+
+
+def profile_export(args):
+    repo = args.repo.resolve(strict=True)
+    local_data = load_local_config(repo, args.local_config)
+    if not local_data:
+        raise RuntimeError(f"未找到本机配置文件：{local_config_path(repo, args.local_config)}")
+
+    exported_extras = []
+    exported_rules = []
+    exported_hooks = []
+    skipped = []
+    stripped_options = []
+
+    for item in local_data.get("extraSkills") or []:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name") or "").strip()
+        src_raw = str(item.get("source") or "").strip()
+        if not name or not src_raw:
+            continue
+        portable, reason = _portable_path(repo, src_raw, include_home=args.include_home)
+        if not portable:
+            skipped.append({"kind": "extraSkill", "name": name, "source": src_raw, "reason": reason})
+            continue
+        resolved = resolve(repo, src_raw)
+        if not (resolved / "SKILL.md").is_file():
+            skipped.append({"kind": "extraSkill", "name": name, "source": src_raw, "reason": "missing-skill-md"})
+            continue
+        entry = {"name": name, "source": portable}
+        if isinstance(item.get("agents"), list) and item["agents"]:
+            entry["agents"] = item["agents"]
+        exported_extras.append(entry)
+
+    for item in local_data.get("sharedRules") or []:
+        if not isinstance(item, dict):
+            continue
+        rid = str(item.get("id") or "").strip()
+        path_raw = str(item.get("path") or "").strip()
+        if not rid or not path_raw:
+            continue
+        portable, reason = _portable_path(repo, path_raw, include_home=args.include_home)
+        if not portable:
+            skipped.append({"kind": "sharedRule", "id": rid, "path": path_raw, "reason": reason})
+            continue
+        if not resolve(repo, path_raw).is_file():
+            skipped.append({"kind": "sharedRule", "id": rid, "path": path_raw, "reason": "missing-file"})
+            continue
+        entry = {
+            "id": rid,
+            "title": str(item.get("title") or rid).strip(),
+            "path": portable,
+        }
+        if item.get("when"):
+            entry["when"] = str(item["when"]).strip()
+        if item.get("note"):
+            note = str(item["note"]).strip()
+            repo_posix = repo.resolve().as_posix().rstrip("/")
+            note = note.replace(repo_posix + "/", "").replace(str(repo.resolve()).rstrip("\\/") + "\\", "")
+            entry["note"] = note
+        if isinstance(item.get("agents"), list) and item["agents"]:
+            entry["agents"] = item["agents"]
+        exported_rules.append(entry)
+
+    for item in local_data.get("managedHooks") or []:
+        if not isinstance(item, dict):
+            continue
+        hid = str(item.get("id") or "").strip()
+        if not hid:
+            continue
+        entry = {"id": hid, "enabled": bool(item.get("enabled", True))}
+        if isinstance(item.get("agents"), list) and item["agents"]:
+            entry["agents"] = item["agents"]
+        raw_opts = item.get("options")
+        if isinstance(raw_opts, dict):
+            clean_opts = {}
+            for k, v in raw_opts.items():
+                if _is_machine_local_option(repo, v):
+                    stripped_options.append({"hook": hid, "option": k, "reason": "machine-local-path"})
+                    continue
+                clean_opts[k] = v
+            if clean_opts:
+                entry["options"] = clean_opts
+        exported_hooks.append(entry)
+
+    payload = {
+        "schemaVersion": 1,
+        "extraSkills": exported_extras,
+        "sharedRules": exported_rules,
+        "managedHooks": exported_hooks,
+    }
+    out_path = _profile_path(repo, args.profile)
+    if args.apply:
+        out_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
+
+    print(json.dumps({
+        "profilePath": str(out_path),
+        "apply": args.apply,
+        "exported": payload,
+        "skipped": skipped,
+        "strippedOptions": stripped_options,
+    }, ensure_ascii=False, indent=2))
+    return 0
+
+
+def profile_apply(args):
+    repo = args.repo.resolve(strict=True)
+    in_path = _profile_path(repo, args.profile)
+    if not in_path.is_file():
+        raise RuntimeError(f"未找到共享配置文件：{in_path}")
+    profile = json.loads(in_path.read_text(encoding="utf-8-sig"))
+    if not isinstance(profile, dict):
+        raise RuntimeError(f"共享配置文件不是 JSON 对象：{in_path}")
+
+    local_path = local_config_path(repo, args.local_config)
+    local_data = load_local_config(repo, args.local_config)
+    if not local_data and args.apply:
+        agents_init(argparse.Namespace(
+            repo=repo,
+            agents="",
+            local_config=args.local_config,
+            codex_skills_root=args.codex_skills_root,
+        ))
+        local_data = load_local_config(repo, args.local_config)
+
+    added = {"extraSkills": [], "sharedRules": [], "managedHooks": []}
+    updated = {"managedHooks": []}
+    preserved = {"extraSkills": [], "sharedRules": [], "managedHooks": []}
+
+    extras = list(local_data.get("extraSkills") or []) if isinstance(local_data.get("extraSkills"), list) else []
+    extra_by_name = {str(x.get("name")): x for x in extras if isinstance(x, dict) and x.get("name")}
+    for item in profile.get("extraSkills") or []:
+        if not isinstance(item, dict) or not item.get("name") or not item.get("source"):
+            continue
+        name = str(item["name"])
+        if name in extra_by_name:
+            preserved["extraSkills"].append(name)
+            continue
+        extras.append(dict(item))
+        extra_by_name[name] = item
+        added["extraSkills"].append(name)
+
+    rules = list(local_data.get("sharedRules") or []) if isinstance(local_data.get("sharedRules"), list) else []
+    rule_by_id = {str(x.get("id")): x for x in rules if isinstance(x, dict) and x.get("id")}
+    for item in profile.get("sharedRules") or []:
+        if not isinstance(item, dict) or not item.get("id") or not item.get("path"):
+            continue
+        rid = str(item["id"])
+        if rid in rule_by_id:
+            preserved["sharedRules"].append(rid)
+            continue
+        rules.append(dict(item))
+        rule_by_id[rid] = item
+        added["sharedRules"].append(rid)
+
+    hooks = list(local_data.get("managedHooks") or []) if isinstance(local_data.get("managedHooks"), list) else []
+    hook_by_id = {str(x.get("id")): x for x in hooks if isinstance(x, dict) and x.get("id")}
+    for item in profile.get("managedHooks") or []:
+        if not isinstance(item, dict) or not item.get("id"):
+            continue
+        hid = str(item["id"])
+        if hid in hook_by_id:
+            existing = hook_by_id[hid]
+            existing_opts = existing.get("options") if isinstance(existing.get("options"), dict) else {}
+            merged_missing = False
+            if isinstance(item.get("options"), dict):
+                for k, v in item["options"].items():
+                    if k not in existing_opts:
+                        existing_opts[k] = v
+                        merged_missing = True
+                if merged_missing:
+                    existing["options"] = existing_opts
+            if merged_missing:
+                updated["managedHooks"].append(hid)
+            else:
+                preserved["managedHooks"].append(hid)
+            continue
+        hooks.append(dict(item))
+        hook_by_id[hid] = item
+        added["managedHooks"].append(hid)
+
+    if args.apply:
+        local_data.setdefault("schemaVersion", 1)
+        local_data.setdefault("agents", {})
+        local_data.setdefault("localOnlySkills", {})
+        local_data["extraSkills"] = extras
+        local_data["sharedRules"] = rules
+        local_data["managedHooks"] = hooks
+        local_path.parent.mkdir(parents=True, exist_ok=True)
+        local_path.write_text(json.dumps(local_data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
+
+    sync_exit = 0
+    if args.apply and args.sync:
+        rc1 = agents_link(argparse.Namespace(
+            repo=repo, agent=[], skill=[], exclude=[], apply=True,
+            local_config=args.local_config, codex_skills_root=args.codex_skills_root,
+        ))
+        rc2 = rules_sync(argparse.Namespace(
+            repo=repo, agent=[], apply=True,
+            local_config=args.local_config, codex_skills_root=args.codex_skills_root,
+        ))
+        rc3 = hooks_sync_cmd(argparse.Namespace(
+            repo=repo, agent=[], hook=[], apply=True,
+            local_config=args.local_config, codex_skills_root=args.codex_skills_root,
+        ))
+        sync_exit = 1 if any(rc != 0 for rc in (rc1, rc2, rc3)) else 0
+
+    print(json.dumps({
+        "profilePath": str(in_path),
+        "localConfigPath": str(local_path),
+        "apply": args.apply,
+        "synced": bool(args.apply and args.sync),
+        "added": added,
+        "updated": updated,
+        "preserved": preserved,
+    }, ensure_ascii=False, indent=2))
+    return sync_exit
+
+
 def main():
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest="command", required=True)
@@ -1671,6 +1934,26 @@ def main():
     ph.add_argument("--local-config", type=Path)
     ph.add_argument("--codex-skills-root", type=Path)
     ph.set_defaults(fn=hooks_remove_cmd)
+
+    p_profile = sub.add_parser("profile")
+    profile_sub = p_profile.add_subparsers(dest="profile_command", required=True)
+
+    pp = profile_sub.add_parser("export")
+    pp.add_argument("--repo", type=Path, required=True)
+    pp.add_argument("--profile", type=Path)
+    pp.add_argument("--local-config", type=Path)
+    pp.add_argument("--include-home", action="store_true", help="Also export non-sensitive paths under user home as ~/...")
+    pp.add_argument("--apply", action="store_true")
+    pp.set_defaults(fn=profile_export)
+
+    pp = profile_sub.add_parser("apply")
+    pp.add_argument("--repo", type=Path, required=True)
+    pp.add_argument("--profile", type=Path)
+    pp.add_argument("--local-config", type=Path)
+    pp.add_argument("--codex-skills-root", type=Path)
+    pp.add_argument("--apply", action="store_true")
+    pp.add_argument("--sync", action="store_true", help="Also run agents link, rules sync, and hooks sync with --apply")
+    pp.set_defaults(fn=profile_apply)
 
     p = sub.add_parser("validate")
     p.add_argument("--repo", type=Path, required=True)

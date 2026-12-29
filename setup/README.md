@@ -32,6 +32,18 @@ python -X utf8 skills/personal/nacos-skill-in-one/scripts/manage.py agents link 
 python -X utf8 skills/personal/nacos-skill-in-one/scripts/manage.py validate --repo . --all-agents
 ```
 
+### 一键同步到其他电脑（`nacos.profile.json`）
+
+在当前电脑登记好 `extraSkills`（直接写仓库相对路径 `setup/easy-computer-use-setup` 最省心！）后，跑这两条就能脱敏导出并推送给别的电脑复用：
+
+```powershell
+# 预览并导出仓库内可移植配置到 nacos.profile.json（自动跳过外部私密路径、剥离盘符专属选项）
+python -X utf8 skills/personal/nacos-skill-in-one/scripts/manage.py profile export --repo . --apply
+
+# 新电脑拉取仓库后，一条命令无损合并进本机 nacos.local.json 并挂好链接 / 规则 / Hooks
+python -X utf8 skills/personal/nacos-skill-in-one/scripts/manage.py profile apply --repo . --apply --sync
+```
+
 ## 维护边界
 
 - 以后新增“换电脑才装一次 / 绑死某个软件或设备”的工具包，直接往 `setup/<名称>/` 里放，并顺手补一行到本表！

@@ -881,6 +881,111 @@ class NacosSkillInOneTests(unittest.TestCase):
             self.assertEqual(claude_rem["theme"], "dark")
             self.assertEqual(len(claude_rem["hooks"]["PostCompact"]), 1)
 
+    def test_profile_export_and_apply_portable_only(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="nacos-profile-") as tmp:
+            base = Path(tmp)
+            _, repo_a = init_bare_and_device_a(base)
+            # In-repo setup skill & rule
+            setup_skill = repo_a / "setup" / "demo-setup"
+            setup_skill.mkdir(parents=True)
+            (setup_skill / "SKILL.md").write_text("---\nname: demo-setup\ndescription: Demo\n---\n", encoding="utf-8")
+            repo_rule = repo_a / "prompts" / "rules" / "expr.md"
+            repo_rule.parent.mkdir(parents=True)
+            repo_rule.write_text("# Expr\n", encoding="utf-8")
+            # External local files (must be skipped by default)
+            ext_skill = base / "ext" / "private-skill"
+            ext_skill.mkdir(parents=True)
+            (ext_skill / "SKILL.md").write_text("---\nname: private-skill\ndescription: Private\n---\n", encoding="utf-8")
+            ext_rule = base / "ext" / "bbk-personal.md"
+            ext_rule.write_text("# BBK\n", encoding="utf-8")
+
+            local_a = base / "local-a.json"
+            local_a.write_text(
+                json.dumps(
+                    {
+                        "schemaVersion": 1,
+                        "agents": {},
+                        "extraSkills": [
+                            {"name": "demo-setup", "source": str(setup_skill), "agents": ["codex"]},
+                            {"name": "private-skill", "source": str(ext_skill)},
+                        ],
+                        "sharedRules": [
+                            {"id": "expr", "title": "Expr", "path": str(repo_rule), "agents": ["codex"]},
+                            {"id": "bbk", "title": "BBK", "path": str(ext_rule)},
+                        ],
+                        "managedHooks": [
+                            {
+                                "id": "memorylog",
+                                "enabled": True,
+                                "agents": ["codex"],
+                                "options": {"memoryRoot": "E:/AgentMemory", "maxLines": 280, "summarizer": "auto"},
+                            }
+                        ],
+                    },
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
+
+            # 1. Export portable profile
+            profile_path = repo_a / "nacos.profile.json"
+            exp = run_py(
+                "manage.py", "profile", "export",
+                "--repo", str(repo_a),
+                "--local-config", str(local_a),
+                "--apply",
+            )
+            self.assertEqual(exp.returncode, 0, exp.stdout + exp.stderr)
+            exp_data = json.loads(exp.stdout)
+            self.assertTrue(profile_path.is_file())
+            profile = json.loads(profile_path.read_text(encoding="utf-8"))
+            self.assertEqual(profile["extraSkills"], [{"name": "demo-setup", "source": "setup/demo-setup", "agents": ["codex"]}])
+            self.assertEqual(profile["sharedRules"][0]["path"], "prompts/rules/expr.md")
+            self.assertEqual(len(profile["sharedRules"]), 1)
+            self.assertEqual(profile["managedHooks"][0]["options"], {"maxLines": 280, "summarizer": "auto"})
+            self.assertEqual(len(exp_data["skipped"]), 2)
+            self.assertEqual(len(exp_data["strippedOptions"]), 1)
+
+            # 2. Apply onto device B with existing local extraSkill & memoryRoot
+            local_b = base / "local-b.json"
+            codex_skills_b = base / "device-b" / ".codex" / "skills" / "personal"
+            codex_skills_b.mkdir(parents=True)
+            local_b.write_text(
+                json.dumps(
+                    {
+                        "schemaVersion": 1,
+                        "agents": {
+                            "codex": {
+                                "enabled": True,
+                                "skillsRoot": str(codex_skills_b),
+                                "detectRoot": str(codex_skills_b.parent),
+                            }
+                        },
+                        "extraSkills": [{"name": "local-only-ext", "source": str(ext_skill)}],
+                        "sharedRules": [],
+                        "managedHooks": [
+                            {"id": "memorylog", "enabled": True, "agents": ["codex"], "options": {"memoryRoot": "D:/MyMem"}}
+                        ],
+                    },
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
+            app = run_py(
+                "manage.py", "profile", "apply",
+                "--repo", str(repo_a),
+                "--local-config", str(local_b),
+                "--apply",
+            )
+            self.assertEqual(app.returncode, 0, app.stdout + app.stderr)
+            merged = json.loads(local_b.read_text(encoding="utf-8"))
+            self.assertEqual([x["name"] for x in merged["extraSkills"]], ["local-only-ext", "demo-setup"])
+            self.assertEqual(merged["sharedRules"][0]["path"], "prompts/rules/expr.md")
+            self.assertEqual(
+                merged["managedHooks"][0]["options"],
+                {"memoryRoot": "D:/MyMem", "maxLines": 280, "summarizer": "auto"},
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

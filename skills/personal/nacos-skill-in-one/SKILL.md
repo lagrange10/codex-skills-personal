@@ -80,7 +80,13 @@ python -X utf8 <skill-dir>/scripts/manage.py hooks sync --repo <repo>
 python -X utf8 <skill-dir>/scripts/manage.py hooks sync --repo <repo> --apply
 python -X utf8 <skill-dir>/scripts/manage.py hooks validate --repo <repo>
 python -X utf8 <skill-dir>/scripts/manage.py hooks remove <hook-id> --repo <repo> --apply
+python -X utf8 <skill-dir>/scripts/manage.py profile export --repo <repo>
+python -X utf8 <skill-dir>/scripts/manage.py profile export --repo <repo> --apply
+python -X utf8 <skill-dir>/scripts/manage.py profile apply --repo <repo>
+python -X utf8 <skill-dir>/scripts/manage.py profile apply --repo <repo> --apply --sync
 ```
+
+`profile export` / `profile apply` 用于把 `nacos.local.json` 里安全、可跨设备复用的部分（仓库相对路径 `extraSkills` 如 `setup/easy-computer-use-setup`、仓库内 `sharedRules` 指针、脱敏后的 `managedHooks` 通用参数）导出为入 Git 跟踪的 **`<repo>/nacos.profile.json`**！外部本机路径默认跳过、盘符专属选项（如 `memoryRoot`）自动剥离；新电脑 `profile apply --apply --sync` 会无损合并进本机 `nacos.local.json`（不覆盖已有本机私密条目与盘符路径），并自动串跑 `agents link`、`rules sync` 与 `hooks sync`！
 
 此外，未入 Git 的本机配置 `nacos.local.json` 还支持三项纯本机治理配置（绝不随公开仓库推送）：
 - `extraSkills`：登记含公司/本机私密上下文、不宜上传公开仓库的本地 Skill（`name` + `source` + 可选 `agents`），由 `agents link` 和 `validate --all-agents` 与仓库 Skill 一起建 Junction 并校验。

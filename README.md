@@ -9,6 +9,7 @@
 ```text
 README.md                       本说明
 nacos.config.json               仓库与路径配置
+nacos.profile.json              跨设备共享的可移植配置模板（extraSkills / 仓库内 sharedRules / 脱敏 managedHooks）
 skill-links.json                Codex 链接契约
 skills/personal/                日常高频个人 Skill 唯一信源（默认挂进各 Agent）
 setup/                          软件与设备环境配置包（配统一 README.md，按需调用）

@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "extraSkills": [],
+  "sharedRules": [
+    {
+      "id": "personal-expression-style",
+      "title": "个人表达与技术说明规范（默认启用 vesna-style r7）",
+      "path": "prompts/rules/expression-style.md",
+      "when": "撰写长文档、跨端技术说明、设计/验收文档、可视化交付、对外材料或提示词/Skill 前",
+      "note": "纯工程交流、个人 Skill 与个人技术文档默认直接启用亮堂直接、元气有精神头的熟人感（无需等用户点名 /vesna-style；写前顺手一并读取 skills/personal/vesna-style/SKILL.md；团队正式文档或用户指定平淡/其他风格时立刻配合）。主语落地（聊天用我/你或 daplis，文档用明确角色名），顺着因果把话说活，套模板或加粗分点后绝不缩成干瘪电报词；关键反转、大坑与结论自然落感叹号（一段 2~4 个，别机械刷屏），代码/命令/路径/数字/报错原文裸交付，首次出现的英文状态词或代码名带括号中文职责，长文档落盘前扫三眼复检。",
+      "agents": [
+        "codex",
+        "claude-code",
+        "antigravity",
+        "cursor"
+      ]
+    }
+  ],
+  "managedHooks": [
+    {
+      "id": "memorylog",
+      "enabled": true,
+      "agents": [
+        "codex",
+        "antigravity"
+      ],
+      "options": {
+        "maxLines": 280,
+        "summarizer": "auto"
+      }
+    }
+  ]
+}
