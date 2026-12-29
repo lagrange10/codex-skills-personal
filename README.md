@@ -10,21 +10,22 @@
 README.md                       本说明
 nacos.config.json               仓库与路径配置
 skill-links.json                Codex 链接契约
-skills/personal/                个人 Skill 唯一信源
+skills/personal/                日常高频个人 Skill 唯一信源（默认挂进各 Agent）
+setup/                          软件与设备环境配置包（配统一 README.md，按需调用）
 hooks/                          跨 Agent 受管生命周期 Hook 套件（含 memorylog）
 prompts/                        脱敏后的多 Agent 系统提示词与个人子规则
 scripts/                        旧版 PowerShell 工具
 ```
 
-以下是 Git 当前跟踪的个人 Skill 与受管 Hook 套件，按用途概览；具体使用方式和限制见各自的 `SKILL.md` / `README.md`：
+以下是 Git 当前跟踪的内容，按用途分为日常 Skill、环境配置包和受管 Hook 套件；具体使用方式和限制见各自的 `SKILL.md` / `README.md`：
 
 - 受管 Hook 套件：[`memorylog`](hooks/memorylog/README.md)（跨 Codex / Antigravity / Claude Code / Cursor 的“上稳下活”会话记忆闭环，支持配套 `save-memory` 趁热缓存写记忆、自定义存储目录、280 行软归档与压缩后单次无损回注）。
-
-- 治理与操作：`nacos-skill-in-one`、`orca-handoff`、`save-memory`、`easy-computer-use-setup`（含 `guide/` 与 `subplans/` 下的 `cua-driver`、`sandbox-desktop2`、`freefall-windows-mcp` 及 `scheduled-brief-adapter` 扩展）、`ui-step-index`、`trigger-auto-task`、`windows-drive-space-audit`、`net-guard-kit`、`ipad-agent-setup`、`persona-startup`。
+- 软件与设备环境配置：[`setup/`](setup/README.md)（`easy-computer-use-setup`、`ipad-agent-setup`、`net-guard-kit`、`persona-startup`——默认不占满各 Agent 菜单，换电脑或配环境时按表打开即可，也可按需登记到本机 `nacos.local.json` 的 `extraSkills`）。
+- 日常治理与操作：`nacos-skill-in-one`、`orca-handoff`、`save-memory`、`ui-step-index`、`trigger-auto-task`、`windows-drive-space-audit`。
 - 学习与研发：`code-coach`、`teach`、`test-skill`、`gof-design-patterns`（已收口创建/结构/行为全部三张能力卡）、`cangjie-skill`。
 - 研究与表达：`bbk-research`、`compare-ecommerce-brands`、`html-verify`、`persona-style-kit`、`vesna-style`、`wechat-talk`。
 
-Persona 部署与启动文件统一收录在 [persona-startup Skill](skills/personal/persona-startup/SKILL.md) 中；部署前阅读相应说明并自行配置本地凭据。
+Persona 部署与启动文件统一收录在 [setup/persona-startup/SKILL.md](setup/persona-startup/SKILL.md) 中；部署前阅读相应说明并自行配置本地凭据。
 
 ## Python 工作流
 
