@@ -19,6 +19,19 @@
         "antigravity",
         "cursor"
       ]
+    },
+    {
+      "id": "computer-use-guide",
+      "title": "桌面应用与浏览器控制路由（唯一信源）",
+      "path": "setup/easy-computer-use-setup/guide/SKILL.md",
+      "when": "操作任何 Windows 桌面应用、浏览器或 Android 模拟器前",
+      "note": "优先走应用原生 MCP、浏览器 MCP、API/CLI/ADB，严禁用桌面控制绕过 MCP 拒绝或权限门禁；需要桌面 fallback 时按本机实际已安装方案走后台优先、必要时智能升前台，多标签应用先新建空白页，不可逆操作先确认。",
+      "agents": [
+        "codex",
+        "claude-code",
+        "antigravity",
+        "cursor"
+      ]
     }
   ],
   "managedHooks": [
