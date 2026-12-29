@@ -7,7 +7,7 @@ metadata:
   cangjie.variant: router
   cangjie.bundle-id: bundle.gof-design-patterns
   cangjie.capability-count: 9
-  cangjie.entrypoint-count: 4
+  cangjie.entrypoint-count: 1
 ---
 # 设计模式：可复用面向对象软件的基础 — 来源路由入口（compact pack）
 
@@ -33,9 +33,9 @@ metadata:
 | 选择设计模式；判断是否过度设计；评估复杂代码；制定重构目标 | references/capabilities/change-driven-selection.md | references/capabilities/decision-record.md、references/capabilities/interface-composition.md、references/capabilities/pattern-comparison.md |
 | 选择继承或组合；设计可替换实现；降低耦合 | references/capabilities/interface-composition.md | references/capabilities/change-driven-selection.md、references/capabilities/runtime-structure.md、references/capabilities/gof-structural-patterns.md、references/capabilities/gof-behavioral-patterns.md |
 | 分析运行时协作；排查通知问题；阅读遗留框架 | references/capabilities/runtime-structure.md | references/capabilities/interface-composition.md、references/capabilities/gof-behavioral-patterns.md、references/capabilities/refactoring-vocabulary.md |
-| 选择工厂模式；设计对象创建；配置产品族；构建复杂对象 | references/capabilities/gof-creational-patterns.md | 已晋级为独立 Skill `gof-creational-patterns`（已安装时优先直接使用；本卡仅作原文与背景补充） |
-| 选择适配器或桥接；设计对象组合；设计包装层；设计子系统边界 | references/capabilities/gof-structural-patterns.md | 已晋级为独立 Skill `gof-structural-patterns`（已安装时优先直接使用；本卡仅作原文与背景补充） |
-| 选择策略或状态；设计事件通知；设计命令和撤销；解耦对象协作 | references/capabilities/gof-behavioral-patterns.md | 已晋级为独立 Skill `gof-behavioral-patterns`（已安装时优先直接使用；本卡仅作原文与背景补充） |
+| 选择工厂模式；设计对象创建；配置产品族；构建复杂对象 | references/capabilities/gof-creational-patterns.md | 已收口至本包（原独立顶层 Skill 已合并），直接读取本卡；可补读 references/capabilities/pattern-comparison.md |
+| 选择适配器或桥接；设计对象组合；设计包装层；设计子系统边界 | references/capabilities/gof-structural-patterns.md | 已收口至本包（原独立顶层 Skill 已合并），直接读取本卡；可补读 references/capabilities/pattern-comparison.md |
+| 选择策略或状态；设计事件通知；设计命令和撤销；解耦对象协作 | references/capabilities/gof-behavioral-patterns.md | 已收口至本包（原独立顶层 Skill 已合并），直接读取本卡；可补读 references/capabilities/pattern-comparison.md |
 | 比较设计模式；区分适配器和桥接；区分装饰器和代理；区分策略和状态 | references/capabilities/pattern-comparison.md | references/capabilities/change-driven-selection.md、references/capabilities/gof-creational-patterns.md、references/capabilities/gof-structural-patterns.md、references/capabilities/gof-behavioral-patterns.md |
 | 阅读遗留框架；制定重构计划；编写设计说明 | references/capabilities/refactoring-vocabulary.md | references/capabilities/decision-record.md、references/capabilities/change-driven-selection.md、references/capabilities/runtime-structure.md |
 

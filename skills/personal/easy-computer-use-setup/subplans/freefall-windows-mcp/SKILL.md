@@ -54,3 +54,4 @@ python <本Skill目录>\scripts\install.py register --home E:\Apps\freefall-skil
 - 只在用户授权的应用和任务范围内操作；遵循当前环境的应用操作、确认和删除规则。
 - 如果目标程序有可用且适合任务的专用 MCP，按当前环境的操作路由优先使用该 MCP。
 - 上游：[Freefall v0.2.0](https://github.com/walidboulanouar/freefall/tree/v0.2.0)，固定提交 `e92774592e0f7502c630040acdf3fe2df6da1872`。上游 MIT 许可证见 [FREEFALL-LICENSE](assets/FREEFALL-LICENSE)。本 Skill 的补丁增加持续连接模式，并保留目标应用限定、停止机制和确认策略。
+- 可选扩展：[定时简报导航与窗口准备扩展（scheduled-brief-adapter）](extensions/scheduled-brief-adapter/SKILL.md)，用于给受信任的 Freefall 私有后台会话挂载任务历史导航及窗口准备扩展（已自顶层收编至此）。

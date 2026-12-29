@@ -9,7 +9,7 @@ description: 给 Windows Freefall 私有后台会话安装、验证或禁用定�
 
 ## 安装
 
-使用受信任的 Freefall Windows 0.2.0 安装，包含 freefall-windows-mcp（现收编于 easy-computer-use-setup/subplans/freefall-windows-mcp/）的持续连接补丁、随附 Python 与原始 MCP 启动脚本。需要带有 pywin32 的 Windows Python 3.11+、Git、Cargo 和可用的 Windows Rust 工具链。安装前读取脚本。只选用可信的本地安装目录和源代码。上游来源 https://github.com/walidboulanouar/freefall/tree/v0.2.0 ，许可证见 assets/FREEFALL-LICENSE。
+使用受信任的 Freefall Windows 0.2.0 安装，包含同上级目录的 `freefall-windows-mcp`（即 `easy-computer-use-setup/subplans/freefall-windows-mcp/`）持续连接补丁、随附 Python 与原始 MCP 启动脚本。需要带有 pywin32 的 Windows Python 3.11+、Git、Cargo 和可用的 Windows Rust 工具链。安装前读取脚本。只选用可信的本地安装目录和源代码。上游来源 https://github.com/walidboulanouar/freefall/tree/v0.2.0 ，许可证见 assets/FREEFALL-LICENSE。
 
 把 assets/example.json 复制到仓库外的私有目录。填写 app（带扩展名的进程名）、window（窗口与文档标题）、title（唯一任务名）、prefix（1 至 24 个小写英文字母）和 zone（界面显示的 GMT 偏移）。不要在配置中保存口令、聊天内容或收件人。
 

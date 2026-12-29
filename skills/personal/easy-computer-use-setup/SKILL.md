@@ -86,4 +86,4 @@ python <本Skill目录>\subplans\sandbox-desktop2\scripts\setup_desktop2.py veri
 - `guide/`：完整收编原 `personal-computer-control-guide`（含 `observation/` 观测选型与 `references/computer-use-unblocker/` 排障手册）。
 - `subplans/cua-driver/`：官方 `cua-driver v0.86.0` Skill 文档包（9 个 Markdown 文件）。
 - `subplans/sandbox-desktop2/`：Windows Sandbox + DeskDive TCP 极速桌面 2 子方案（`SKILL.md`、`scripts/`、`assets/`）。
-- `subplans/freefall-windows-mcp/`：原仓库 `freefall-windows-mcp` 子方案（`SKILL.md`、`scripts/`、`assets/`）。
+- `subplans/freefall-windows-mcp/`：原仓库 `freefall-windows-mcp` 子方案（`SKILL.md`、`scripts/`、`assets/`，含收编的 `extensions/scheduled-brief-adapter/` 定时简报导航扩展）。

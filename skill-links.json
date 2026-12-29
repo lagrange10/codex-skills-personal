@@ -5,7 +5,8 @@
   "linkType": "junction",
   "localOnlySkills": [
     "grilling",
-    "karpathy-guidelines"
+    "karpathy-guidelines",
+    "seatalk-spark-brief"
   ],
   "legacyPaths": [
     "%USERPROFILE%/.codex/skills/work/personal-computer-control-guide",
