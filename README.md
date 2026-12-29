@@ -15,7 +15,6 @@ skills/personal/                日常高频个人 Skill 唯一信源（默认�
 setup/                          软件与设备环境配置包（配统一 README.md，按需调用）
 hooks/                          跨 Agent 受管生命周期 Hook 套件（含 memorylog）
 prompts/                        脱敏后的多 Agent 系统提示词与个人子规则
-scripts/                        旧版 PowerShell 工具
 ```
 
 以下是 Git 当前跟踪的内容，按用途分为日常 Skill、环境配置包和受管 Hook 套件；具体使用方式和限制见各自的 `SKILL.md` / `README.md`：
@@ -61,6 +60,6 @@ python -X utf8 <skill-dir>/scripts/update-personal-skills.py --repo <repo>
 python -X utf8 <skill-dir>/scripts/migrate-agent-skills.py --source <sourceRoot> --canonical-root <sourceRoot> --destination <agentSkillsRoot> --max-depth 1
 ```
 
-删除默认只预览，确认目标和影响后才加 `--apply`。迁移链接默认只预览；确认无冲突后才加 `--apply`。同步遇到本地改动或链接冲突时保留相关内容并报告，不覆盖已有数据。根目录 `scripts/*.ps1` 为旧版 PowerShell 工作流，保留用于兼容；跨 Agent 治理优先使用上述 Python 命令。
+删除默认只预览，确认目标和影响后才加 `--apply`。迁移链接默认只预览；确认无冲突后才加 `--apply`。同步遇到本地改动或链接冲突时保留相关内容并报告，不覆盖已有数据。
 
 每次上传推送 GitHub，包括 `upload`、`adopt`、`delete` 和 `rename` 等流程，都要核对仓库 About 主描述与当前 Skill 和核心能力是否一致；如需更新，提交前说明新文案，推送成功后更新并回读验证。`repo-description --offline` 跳过网络操作；非 GitHub remote 跳过描述操作。GitHub 认证交由现有登录机制处理，不在仓库保存凭据。
