@@ -19,7 +19,7 @@ prompts/                        脱敏后的多 Agent 系统提示词与个人�
 
 以下是 Git 当前跟踪的内容，按用途分为日常 Skill、环境配置包和受管 Hook 套件；具体使用方式和限制见各自的 `SKILL.md` / `README.md`：
 
-- 受管 Hook 套件：[`memorylog`](hooks/memorylog/README.md)（跨 Codex / Antigravity / Claude Code / Cursor 的“上稳下活”会话记忆闭环，支持配套 `save-memory` 趁热缓存写记忆、自定义存储目录、280 行软归档与压缩后单次无损回注）。
+- 受管 Hook 套件：[`memorylog`](hooks/memorylog/README.md)（跨 Codex / Antigravity / Claude Code / Cursor 的“上稳下活”会话记忆闭环，支持配套 `save-memory` 趁热缓存写记忆、Orca Bot 新对话交接与前任全量记忆召回、自定义存储目录、280 行软归档与压缩后单次无损回注）。
 - 软件与设备环境配置：[`setup/`](setup/README.md)（`easy-computer-use-setup`、`ipad-agent-setup`、`net-guard-kit`、`persona-startup`——默认不占满各 Agent 菜单，换电脑或配环境时按表打开即可，也可按需登记到本机 `nacos.local.json` 的 `extraSkills`）。
 - 日常治理与操作：`nacos-skill-in-one`、`orca-handoff`、`save-memory`、`ui-step-index`、`trigger-auto-task`、`windows-drive-space-audit`。
 - 学习与研发：`code-coach`、`teach`、`test-skill`、`gof-design-patterns`（已收口创建/结构/行为全部三张能力卡）、`cangjie-skill`。

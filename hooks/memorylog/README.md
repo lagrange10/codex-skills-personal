@@ -40,6 +40,8 @@
 2. **紧接着点 `/compact`**：压缩完你正常发下一句，MemoryLog 钩子自动把刚才本人亲手写的那份高质量记忆**单次无损注回上下文**，并立刻扣上防重锁（后续回合零重复注入、零额外开销）！
 
 > 在 Codex / Claude Code 里先用 `/save-memory` 也有额外好处：因为游标已经推到最新位置，紧接着触发 `PreCompact` 时会直接跳过重复的后台冷启总结！
+>
+> **在 Orca Bot 里重开全新对话时**：新对话会切换全新的 `session_id`，钩子不会跨会话自动注入前任 `log_*.md`，Orca 也不会自动索引 `memory/<topic>.md`。按 [`save-memory`](../../skills/personal/save-memory/SKILL.md) 里的「Orca Bot 特化」小节走即可：存记时同步刷新 `<bot-home>/memory/handoff.md` 并贴上最新 `log_path`、核对 `SOUL.md` 与 `MEMORY.md`（删改只走 `orca bot memory forget`），再在 `SOUL.md` 里保留新对话启动指针，就能在开新 Bot 对话时把人格、规矩、长期事实与前任阶段记忆全部收回！
 
 ### 如果忘了 `/save-memory` 直接 `/compact` 会怎样？
 
