@@ -54,7 +54,7 @@ description: Windows 代理与 TUN 模式防“送中”网络环境体检、当
    - **手机版（iOS / Android）**：`--mobile` 输出 Safari / Chrome / Edge 网页语言切换与恢复步骤。
 11. `scripts/apply_direct_app.py` + `scripts/direct_apps.json`（数据驱动国内游戏/应用三层直连引擎）：
    - 将三层直连闭环（`rules` 进程/域名直连、`dns.nameserver-policy` 国内解析、`dns.fake-ip-filter` 排除 Fake-IP）与具体应用清单解耦；新增游戏/应用只需在 `direct_apps.json` 或外部 `--registry <json>` 追加配置。
-   - 内置 `lol-cn`（国服英雄联盟 + WeGame + 腾讯 GVoice，严格隔离国际服 `RiotClientServices.exe` 与 `riotgames.com`）与 `wechat-cn` 模板；支持 `--list`、`--status`、`--apply`、`--remove`、`--dry-run`、`--restore`，与 `fix_clash_dns_tun.py` / `startup_dns_guard.py` 共存且幂等。
+   - 内置 `lol-cn`（国服英雄联盟 + WeGame + 腾讯 GVoice，严格隔离国际服 `RiotClientServices.exe` 与 `riotgames.com`）、`yuanshen-cn`（国服原神 + 米哈游启动器 HYP，严格隔离国际服 `GenshinImpact.exe` 与 `hoyoverse.com`）与 `wechat-cn` 模板；支持 `--list`、`--status`、`--apply`、`--remove`、`--dry-run`、`--restore`，与 `fix_clash_dns_tun.py` / `startup_dns_guard.py` 共存且幂等。
 12. `scripts/tune_udp_gaming.py`（Windows UDP 游戏环境与防污染可逆加固）：
    - 数据驱动覆盖 5 组系统护栏：`udp_stack`（关闭 Win11 全局 UDP URO/USO）、`nic`（动态关闭活跃物理有线网卡的 UDP 校验和卸载/流控/中断调整/多层节能与电源休眠）、`smhnr`（写入 `DisableSmartNameResolution=1` 阻止 TUN DNS 超时瞬间回退物理网卡电信 DNS 污染）、`drivers`（识别并禁用主程序缺失的僵尸加速器 WFP 驱动与失效服务，或通过 `--manual-services` 改为手动按需启动，不删文件）、`autostart`（去重重复 Clash 自启项）。
    - 支持 `--status`、`--dry-run`、`--apply`（首次自动备份至 `%LOCALAPPDATA%\net-guard-kit\udp_gaming_backup.json`，管理员项走标准 UAC 提权）与 `--restore` 一键还原。

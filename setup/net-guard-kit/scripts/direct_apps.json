@@ -101,6 +101,53 @@
       ]
     },
     {
+      "id": "yuanshen-cn",
+      "name": "原神国服 (米哈游启动器 HYP)",
+      "category": "game-cn",
+      "description": "解决 Clash TUN Fake-IP 与 gVisor 用户态 UDP NAT 模式下国服原神 KCP/UDP 游戏服丢包卡顿问题，同时覆盖米哈游启动器 (HYP) 与国服调度/登录直连。",
+      "isolation_note": "严格隔离国际服 Genshin Impact / HoYoVerse 生态：明确排除 GenshinImpact.exe 及 hoyoverse.com / hoyolab.com / genshinimpact.com / hoyo.link，确保国际服客户端与外服游戏不受直连规则影响。",
+      "excluded_processes": [
+        "GenshinImpact.exe"
+      ],
+      "excluded_domains": [
+        "hoyoverse.com",
+        "hoyolab.com",
+        "genshinimpact.com",
+        "hoyo.link"
+      ],
+      "processes": [
+        "YuanShen.exe",
+        "HYP.exe",
+        "HYPHelper.exe"
+      ],
+      "domains": [
+        "yuanshen.com",
+        "mihoyo.com",
+        "mihoyocg.com",
+        "mihoyogift.com",
+        "mihoyomall.com",
+        "miyoushe.com"
+      ],
+      "fake_ip_filter": [
+        "+.yuanshen.com",
+        "+.mihoyo.com",
+        "+.mihoyocg.com",
+        "+.miyoushe.com"
+      ],
+      "bypass_cidrs": [
+        "47.103.0.0/16",
+        "203.107.0.0/16"
+      ],
+      "bypass_cidr_notes": {
+        "47.103.0.0/16": "阿里云上海原神国服核心游戏服机房（实测 UDP 22101 / TCP 8999 对局服段）",
+        "203.107.0.0/16": "阿里云华东原神国服调度与 SDK 机房（实时解析 dispatchcnglobal.yuanshen.com / api-sdk.mihoyo.com）"
+      },
+      "probe_domains": [
+        "dispatchcnglobal.yuanshen.com",
+        "api-sdk.mihoyo.com"
+      ]
+    },
+    {
       "id": "wechat-cn",
       "name": "微信桌面版 (Windows)",
       "category": "app-cn",
