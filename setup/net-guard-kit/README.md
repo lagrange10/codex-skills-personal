@@ -27,6 +27,8 @@
 | `toggle_timezone.py` | **时区切换与一键恢复（区分电脑版与手机版）**：电脑版 Windows 支持 `--status` / `--set` / `--restore`；Android ADB 支持 `--adb`（备份 `auto_time_zone` 与时区并回读校验，支持 `--dry-run` / `--restore`）；`--mobile` 输出 iOS / Android 手动指南 | 电脑版或 `--adb` 的 `--set`/`--restore` 修改时区（带备份可恢复） |
 | `android_adb_check.py` | **Android 手机 ADB 零依赖只读体检**：无需安装 Termux/Python，检测 VPN/TUN、IPv6 防直连泄露、出口与 Claude 边缘、核心服务连通性、时区/语言/浏览器/私人 DNS，并复用 `ip_purity.py` 评估手机出口纯净度 | 否（纯只读；仅 `--open-checkmyip` 会拉起浏览器） |
 | `toggle_browser_lang.py` | **浏览器 `Accept-Languages` 切换与一键恢复（区分电脑版与手机版）**：电脑版支持 Edge/Chrome（运行中保护不强杀浏览器，带备份与 `--restore`）；手机版 `--mobile` 输出步骤 | 电脑版 `--set`/`--restore` 修改浏览器语言 |
+| `cli_proxy_guard.py` | **所有 CLI 的全面防护（代理防直连保险丝）**：把用户级 `HTTP_PROXY` / `HTTPS_PROXY` 锁定到本地回环代理端口（合并 `NO_PROXY`、默认拦截非回环地址），顺带体检 `PATH` 中多个 `agy.exe` 撞车、动态死端口熔断实测与防火墙命令生成 | 是（带首次原始备份、`--dry-run` 与 `--restore` 一键还原） |
+| `tests/test_cli_proxy_guard.py` | **CLI 代理保险丝离线单元测试**：验证 URL 脱敏、回环地址安全闸门、`NO_PROXY` 合并、`PATH` 剔除、熔断输出判定及备份回滚闭环 | 否（离线只读） |
 | `tests/test_net_guard_kit.py` | **离线单元测试套件**：纯标准库 `unittest`，验证 DNS 中继解析、防死锁配置幂等、规则优化、节点扫描过滤排序、时区/浏览器语言备份恢复、IPv6/RDAP/SPFBL 判定及脱敏约束 | 否（离线只读） |
 | `README.md` | 本使用说明书 | — |
 
@@ -209,6 +211,21 @@ python scripts\startup_dns_guard.py --uninstall-startup
 任务在用户登录后运行；若计划任务创建被拒绝，可使用 `--install-startup` 在当前用户启动文件夹创建无窗口 `Net Guard DNS Relay.lnk` 与 `Net Guard Clash DNS.lnk` 快捷方式（`--status` 会一并检查计划任务、快捷方式、`127.0.0.1:1054` 中继与 `198.18.0.2:53` 探活状态）。
 
 登录守护会自动保活 `proxy_dns_relay.py`，在规则开头加载 `1.1.1.1/32`、`1.0.0.1/32`、`cloudflare-dns.com`、Claude/Anthropic 专属域名（按 `🤖 Claude` -> `🤖 OpenAI` -> `🚀 节点选择` 自动绑定，支持 `--claude-policy` 指定）、`DOMAIN-KEYWORD,google` 及 `scripts/google_domains.txt`（MetaCubeX meta-rules-dat 的 geosite/google 和 geosite/youtube 快照，更新于 2026-12-19，必须与脚本一起保存），将 `GEOIP,CN` 后置到所有域名规则之后并为 `IP-CIDR`/`IP-CIDR6` 补齐 `no-resolve`；故障修复时保留 `--relay 127.0.0.1:1054`。规则集仍可能遗漏域名，纯 IP 连接无法通过域名规则识别，不可声称覆盖所有 Google/AI 流量。
+
+## 七、所有 CLI 的全面防护（代理防直连保险丝）
+
+只开了 Clash TUN 模式却没配 `HTTP_PROXY` / `HTTPS_PROXY` 时，像 `agy` 这类 Go CLI 和后台托盘监控工具默认不认系统代理开关；代理软件一关、TUN 网卡撤出，它们就会顺着默认路由直连外网。用 `cli_proxy_guard.py` 把用户级代理环境变量锁定到本地回环端口（如 `http://127.0.0.1:7890`），代理一关就会秒报 `connection refused` 直接阻断，绝不偷偷直连！
+
+```powershell
+python scripts\cli_proxy_guard.py --status
+python scripts\cli_proxy_guard.py --apply --port 7890 --dry-run
+python scripts\cli_proxy_guard.py --apply --port 7890
+python scripts\cli_proxy_guard.py --verify
+python scripts\cli_proxy_guard.py --restore
+python scripts\cli_proxy_guard.py --print-firewall-cmd
+```
+
+> 首次 `--apply` 会把原始环境变量（及可选 `--remove-path` 时的原始 `User PATH` 与注册表类型）持久化备份到 `%LOCALAPPDATA%\net-guard-kit\cli_proxy_guard_backup.json`，连续执行不会覆盖最早备份。改完记得新开终端或重启后台监控工具才会吃到新环境变量；关代理后 `git`、`curl`、`python`、`npm` 等认这两个变量的 CLI 也会一起报错罢工，需要内网直连时可补进 `NO_PROXY`。
 
 运行离线单元测试：
 

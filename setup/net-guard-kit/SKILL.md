@@ -62,8 +62,11 @@ description: Windows 代理与 TUN 模式防“送中”网络环境体检、当
    - 彻底解决 Clash Premium (`2023.08.17`) 不支持 `route-exclude-address` 且 `gVisor` 用户态 UDP NAT 在高频网游长连接下出现“单向黑洞 + 60 秒续命死锁”的问题。
    - 复用 `scripts/direct_apps.json` 中的 `bypass_cidrs` 与 `probe_domains`，在 Windows 路由表注入非持久 `ActiveStore` 精准直连路由（前缀 `>= /16` 远长于 Clash TUN 的 `/1 ~ /8`），经最长前缀匹配直接从物理网卡 `MTU 1500` 硬直连，0 经过 WinTun、0 经过 Clash（对局中重启 Clash 也不掉线），同时内置 Fail-Closed 闸门严格拒绝海外敏感段/私网/Fake-IP/过宽段，海外防送中 100% 无损。
    - 支持 `--list`、`--status`（含 `Find-NetRoute` 实测选路验证）、`--apply`、`--sync`（切网/重启自动按最新物理默认网关重建）、`--clear`（一键清空）、`--install-task` / `--uninstall-task`（登录后延迟 30s 高权限无窗自动 `--sync`）及 `--probe-lol-logs`（只读扫描 LOL 历史对局日志核验机房 IP 覆盖率）。
-14. `tests/`（纯标准库离线单元测试套件）：
-   - 包含 `test_net_guard_kit.py`、`test_dns_guard_watch.py`、`test_direct_app.py`、`test_udp_gaming.py`、`test_route_bypass.py`、`test_route_bypass_integration.py`，覆盖全部核心脚本解析、常驻守护状态机、四层直连跨模块协同、LPM 路由旁路安全闸门、系统加固备份回滚与脱敏回归验证。
+14. `scripts/cli_proxy_guard.py`（所有 CLI 的全面防护 — 代理防直连保险丝）：
+   - 专门治理“只开了 Clash TUN、没配 `HTTP_PROXY`/`HTTPS_PROXY` 环境变量”时的隐蔽直连风险：一旦关掉代理软件、TUN 虚拟网卡撤出，Go/Python/Node CLI 和后台托盘监控工具（如定时调用 `agy usage` 的监控）就会沿默认路由直连外网。
+   - 支持 `--status`（查看用户级代理环境变量、本地端口探活、`PATH` 多份 `agy.exe` 撞车检测、备份与防火墙摘要，自动脱敏凭据）、`--apply`（合并去重 `NO_PROXY`、首次自动持久化备份至 `%LOCALAPPDATA%\net-guard-kit\cli_proxy_guard_backup.json`、支持可选 `--remove-path` 剔除旧目录与 `--include-all-proxy`、广播 `WM_SETTINGCHANGE` 并默认拦截非回环地址）、`--restore`（按“原存在则还原原值与类型、原不存在则删除”一键回滚）、`--verify`（动态申请空闲死端口模拟关代理，实锤 `urllib` 与 `agy usage` 是否 `fail-closed`（失败即阻断））及 `--print-firewall-cmd`（生成叠加 Windows 防火墙出站阻断规则的管理员命令）。
+15. `tests/`（纯标准库离线单元测试套件）：
+   - 包含 `test_net_guard_kit.py`、`test_dns_guard_watch.py`、`test_direct_app.py`、`test_udp_gaming.py`、`test_route_bypass.py`、`test_route_bypass_integration.py`、`test_cli_proxy_guard.py`，覆盖全部核心脚本解析、常驻守护状态机、四层直连跨模块协同、LPM 路由旁路安全闸门、CLI 代理保险丝备份回滚与脱敏回归验证。
 
 ## 标准执行流程
 
@@ -178,6 +181,41 @@ python scripts\startup_dns_guard.py --status
 **验收四项**：`@198.18.0.2:53` 与系统解析返回真实国内本地 IP（毫秒级）；Clash `/connections` 与日志确认进程和域名 `100%` 命中 `DIRECT`；目标程序重启后无新增超时断线；Google / Claude 仍返回 `198.18.x.x` Fake-IP 且出口地区未漂移。
 
 **底层排障边界**：在 Windows + Clash Premium TUN 模式下，命中 `DIRECT` 仍是经 `wintun (MTU 9000) -> 用户态协议栈 -> 物理网卡 (MTU 1500)` 的逻辑直连。若三层配齐并重启程序后日志已全 `DIRECT` 且 DNS 正确，实时 UDP 游戏仍频繁超时断线，应继续按序排查：① 彻底退出代理/停用 TUN 做 5 分钟对照实验；② 检查第三方加速器残留 WFP 内核驱动冲突；③ 排查 Windows 动态短端口耗尽（事件日志 `Tcpip 4231/4266`）与第一跳网关延迟抖动；④ 必要时迁移至 Mihomo / sing-box 或改用系统代理分流。
+
+## 所有 CLI 的全面防护：代理防直连保险丝
+
+平时靠 Clash TUN 模式上网却没配 `HTTP_PROXY` / `HTTPS_PROXY` 环境变量？这里藏着一个特别容易忽略的大坑：像 `agy` 这类 Go 写的 CLI 默认根本不认 Windows 的“系统代理”开关，平时能连上全靠 TUN 虚拟网卡在路由层接管流量！一旦关掉代理软件、虚拟网卡一撤，默认路由 `0.0.0.0/0` 立刻接盘——**不管是手敲命令还是后台蹲着查额度的托盘监控，都会真刀真枪往外发直连请求！**
+
+把用户级 `HTTP_PROXY` 与 `HTTPS_PROXY` 死死绑在本地代理端口（比如 `http://127.0.0.1:7890`），就像给整条插线板焊上了一根保险丝：代理开着时顺顺当当走本地端口；代理一关，所有认环境变量的 CLI 只会死磕这扇关着的门，秒报 `connection refused` 直接罢工（即 `fail-closed`（失败即阻断，不回退直连）），绝不偷偷直连裸奔！
+
+```powershell
+# 1. 只读体检：看环境变量、代理端口、PATH 里有没有多个 agy.exe 撞车、防火墙规则
+python "<skill-dir>\scripts\cli_proxy_guard.py" --status
+
+# 2. 先预览再安装（首次会自动备份原始环境变量到 %LOCALAPPDATA%\net-guard-kit\cli_proxy_guard_backup.json）
+python "<skill-dir>\scripts\cli_proxy_guard.py" --apply --port 7890 --dry-run
+python "<skill-dir>\scripts\cli_proxy_guard.py" --apply --port 7890
+
+# 顺便摘掉旧遗留目录（例如老工具留在 User PATH 里的旧 agy 目录，保留原类型和其余顺序）
+python "<skill-dir>\scripts\cli_proxy_guard.py" --apply --port 7890 --remove-path "<旧遗留目录>"
+
+# 3. 无损实测熔断效果（不关你的 Clash！动态申请一个空闲死端口模拟关闭代理）
+python "<skill-dir>\scripts\cli_proxy_guard.py" --verify
+
+# 4. 随时一键还原（原值还原，原本不存在的变量自动删除）
+python "<skill-dir>\scripts\cli_proxy_guard.py" --restore
+
+# 5. 想再叠一道内核级防火墙兜底（防其他程序清空环境变量绕过）？打印现成管理员命令
+python "<skill-dir>\scripts\cli_proxy_guard.py" --print-firewall-cmd
+```
+
+**防坑小抄：**
+- **旧窗口不热更新**：写完已自动广播 `WM_SETTINGCHANGE`（Windows 环境变量变更通知），但之前已经开着的终端和后台托盘工具不会变，新开终端或重启监控工具才会吃到新环境变量！
+- **全局生效有副作用**：关掉 Clash 后，`git`、`curl`、`python`、`npm` 等所有认这两个变量的 CLI 也会跟着报错罢工；要临时直连某个工具，在当前终端清一下变量或把域名/内网段补进 `NO_PROXY`（跳过代理的直连白名单，默认合并去重保留 `localhost,127.0.0.1,::1`）就行。
+- **别忘了查 `PATH` 撞车**：老工具遗留的旧 `agy.exe` 如果排在官方 `Google.AntigravityCLI` 前面，`agy` 还是会调到旧版本！跑一遍 `--status` 就能一眼抓出来。
+- **内核级兜底要配对使用**：加了 `--print-firewall-cmd` 输出的 `RemoteAddress = Internet` 出站阻断规则后，目标程序必须经 `127.0.0.1` 代理端口联网；光靠 TUN 不配环境变量反而会被这条防火墙拦住。
+- **默认锁死回环地址**：脚本默认拦截非回环（非 `127.0.0.1` / `localhost` / `::1`）代理地址以防手滑误绑，同时自动脱敏 URL 里的账号密码；真有特殊需求再显式加 `--allow-non-local`。
+- **连续 `--apply` 不覆盖老底子**：首次原始快照会一直保留最早那份，哪怕改了好几回，一条 `--restore` 照样回到最初状态！
 
 ## 脱敏故障样板
 
