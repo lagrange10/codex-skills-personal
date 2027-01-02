@@ -44,6 +44,12 @@ python -X utf8 skills/personal/nacos-skill-in-one/scripts/manage.py profile expo
 python -X utf8 skills/personal/nacos-skill-in-one/scripts/manage.py profile apply --repo . --apply --sync
 ```
 
+## 静态资源
+
+| 目录 | 内容 | 说明 | 入口文档 |
+| --- | --- | --- | --- |
+| `bot-avatars/` | 3 个 Orca Bot 的 `512×512` PNG 头像（`防御龙经理.png`、`基米猫助理.png`、`氦猫猫小助理.png`） | 静态素材备份，不是可挂载 Skill，方便跨设备或远端 Agent 直接拉取 | [README.md](bot-avatars/README.md) |
+
 ## 维护边界
 
 - 以后新增“换电脑才装一次 / 绑死某个软件或设备”的工具包，直接往 `setup/<名称>/` 里放，并顺手补一行到本表！
